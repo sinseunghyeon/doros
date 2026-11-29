@@ -1,56 +1,37 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../native.dart';
-import '../ship_controller.dart';
 import '../app_colors.dart';
+import '../core/ship/ship_snapshot.dart';
+import '../platform/device_platform.dart';
+import 'settings_view_model.dart';
 
 /// 설정 탭: ADB 연결/권한 상태 + 옵션.
-/// 페어링은 알림 입력(PairingService)이 기본이고, 직접 입력 다이얼로그는 대체 수단이다.
-class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.controller});
-  final ShipController controller;
+/// 페어링은 알림 입력(crew 페어링 서비스)이 기본이고, 직접 입력 다이얼로그는 대체 수단이다.
+class SettingsPage extends ConsumerStatefulWidget {
+  const SettingsPage({super.key});
 
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  ConsumerState<SettingsPage> createState() => _SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
-  ShipController get c => widget.controller;
+class _SettingsPageState extends ConsumerState<SettingsPage> {
+  SettingsViewModel get vm => ref.read(settingsViewModelProvider.notifier);
 
   /// 슬라이더를 끄는 동안의 값. 손을 떼면 저장하고 null 로 돌린다.
   int? _opacityDrag;
 
   Future<void> _adbConnect() async {
-    // 연결 자체만 busy 로 감싼다. 페어링 다이얼로그는 busy 해제 후 따로 띄운다
-    // (runRaw 안에서 또 runRaw 를 호출하면 busy 가드에 막혀 페어링이 실행되지 않음)
-    ShipState? s;
-    await c.runRaw(() async {
-      s = await Native.adbConnect();
-    });
-    if (!mounted || s == null) return;
-    final r = s!;
-    if (r.adbConnected) {
-      c.emitToast('무선 디버깅에 연결됨');
-    } else if (r.adbNeedsPairing) {
-      c.emitToast('페어링이 필요합니다', error: true);
-      await _startNotificationPairing();
-    } else {
-      c.emitToast(r.adbError ?? '연결 실패 — 무선 디버깅을 켜세요', error: true);
-    }
+    final r = await vm.connect();
+    if (!mounted) return;
+    if (r == ConnectOutcome.needsPairing) await _startNotificationPairing();
   }
 
   /// 알림 페어링: 앱이 무선 디버깅 설정을 열고, 포트를 찾으면 알림에서 코드를 받는다.
   Future<void> _startNotificationPairing() async {
-    final r = await Native.startNotificationPairing();
+    final manual = await vm.startNotificationPairing();
     if (!mounted) return;
-    if (r['started'] == true) {
-      c.emitToast('"페어링 코드로 기기 페어링"을 누른 뒤, 알림을 내려 코드를 입력하세요');
-    } else if (r['reason'] == 'notification_denied') {
-      c.emitToast('알림 권한이 없어 직접 입력 창을 엽니다', error: true);
-      await _showPairDialog();
-    } else {
-      c.emitToast('알림 페어링 시작 실패: ${r['reason']}', error: true);
-    }
+    if (manual) await _showPairDialog();
   }
 
   Future<void> _showPairDialog() async {
@@ -59,51 +40,36 @@ class _SettingsPageState extends State<SettingsPage> {
     // `_dependents.isEmpty` assertion 을 유발할 수 있어 전용 위젯으로 분리한다.
     final result = await showDialog<_PairResult>(
       context: context,
-      builder: (ctx) => const _PairDialog(),
+      builder: (ctx) => _PairDialog(discover: vm.discoverPairingPort),
     );
 
     if (result == null || !mounted) return;
-    if (result.port <= 0 || result.code.length < 6) {
-      c.emitToast('포트와 6자리 코드를 확인하세요', error: true);
-      return;
-    }
 
     // 다이얼로그 라우트가 완전히 내려간 다음 프레임에 연결을 시작해
-    // InheritedWidget 정리와 notifyListeners 가 겹치지 않게 한다.
+    // InheritedWidget 정리와 상태 알림이 겹치지 않게 한다.
     await Future<void>.delayed(Duration.zero);
     if (!mounted) return;
 
-    await c.runRaw(() async {
-      final s = await Native.adbPair(port: result.port, code: result.code);
-      if (!mounted) return;
-      if (s.adbConnected) {
-        c.emitToast('페어링·연결 완료');
-      } else {
-        c.emitToast(s.adbError ?? '페어링 실패', error: true);
-      }
-    });
+    await vm.pairManual(port: result.port, code: result.code);
   }
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: c,
-      builder: (context, _) {
-        final s = c.state;
-        if (s == null) return const Center(child: CircularProgressIndicator());
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-          children: [
-            _permissionCard(s),
-            const SizedBox(height: 12),
-            _optionCard(s),
-          ],
-        );
-      },
+    final ui = ref.watch(settingsViewModelProvider);
+    final s = ui.snapshot;
+    if (s == null) return const Center(child: CircularProgressIndicator());
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      children: [
+        _permissionCard(ui, s),
+        const SizedBox(height: 12),
+        _optionCard(ui, s),
+      ],
     );
   }
 
-  Widget _permissionCard(ShipState s) {
+  Widget _permissionCard(SettingsUiState ui, ShipSnapshot s) {
+    final c = ui.control;
     Widget row(String k, String v, {Color? col}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -118,19 +84,19 @@ class _SettingsPageState extends State<SettingsPage> {
     final String adb;
     final Color adbColor;
     String? adbDetail;
-    if (!s.adbSupported) {
+    if (!c.supported) {
       adb = 'Android 11 이상 필요';
       adbColor = AppColors.fail;
-    } else if (s.adbConnected) {
-      adb = s.adbViaLoopback ? '연결됨 (Wi-Fi 없이도 동작)' : '연결됨 (무선 디버깅)';
+    } else if (c.connected) {
+      adb = c.viaLoopback ? '연결됨 (Wi-Fi 없이도 동작)' : '연결됨 (무선 디버깅)';
       adbColor = AppColors.ok;
-    } else if (s.adbNeedsPairing) {
+    } else if (c.needsPairing) {
       adb = '페어링 필요';
       adbColor = AppColors.warn;
     } else {
-      adb = s.wifiConnected ? '미연결' : '미연결 (Wi-Fi 없음)';
+      adb = c.wifiConnected ? '미연결' : '미연결 (Wi-Fi 없음)';
       adbColor = AppColors.warn;
-      adbDetail = _friendlyAdbError(s.adbError);
+      adbDetail = _friendlyAdbError(c.message);
     }
 
     return Card(
@@ -156,8 +122,8 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ],
-          row('자동 복구', _autoRecoveryText(s),
-              col: s.autoAdb && s.secureSettings ? AppColors.ok : null),
+          row('자동 복구', _autoRecoveryText(c),
+              col: c.autoReconnect && c.secureSettingsGranted ? AppColors.ok : null),
           if (s.pendingApply)
             row('적용 대기', '연결되면 선박 시간대를 자동으로 적용합니다', col: AppColors.warn),
           row(
@@ -167,35 +133,30 @@ class _SettingsPageState extends State<SettingsPage> {
                 0 => '꺼짐',
                 _ => '알 수 없음'
               }),
-          row('Device Owner', s.deviceOwner ? '예' : '아니오'),
+          row('Device Owner', c.deviceOwner ? '예' : '아니오'),
           row('기기', '${s.device} · Android ${s.release} (SDK ${s.sdk})'),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             FilledButton.tonal(
-              onPressed: c.busy || !s.adbSupported ? null : _adbConnect,
-              child: Text(s.adbConnected ? '다시 연결' : 'ADB 연결'),
+              onPressed: ui.canUseControl ? _adbConnect : null,
+              child: Text(c.connected ? '다시 연결' : 'ADB 연결'),
             ),
             FilledButton.tonal(
-              onPressed:
-                  c.busy || !s.adbSupported ? null : _startNotificationPairing,
+              onPressed: ui.canUseControl ? _startNotificationPairing : null,
               child: const Text('페어링'),
             ),
             TextButton(
-              onPressed: c.busy || !s.adbSupported ? null : _showPairDialog,
+              onPressed: ui.canUseControl ? _showPairDialog : null,
               child: const Text('코드 직접 입력'),
             ),
-            if (s.adbConnected)
+            if (c.connected)
               TextButton(
-                onPressed: c.busy
-                    ? null
-                    : () => c.runRaw(() async {
-                          await Native.adbDisconnect();
-                        }),
+                onPressed: ui.busy ? null : vm.disconnect,
                 child: const Text('연결 해제'),
               ),
-            const TextButton(
-                onPressed: Native.openWirelessDebugging,
-                child: Text('무선 디버깅 설정')),
+            TextButton(
+                onPressed: vm.openWirelessDebugging,
+                child: const Text('무선 디버깅 설정')),
           ]),
           ExpansionTile(
             tilePadding: EdgeInsets.zero,
@@ -229,7 +190,7 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  Widget _opacityTile(ShipState s) {
+  Widget _opacityTile(SettingsUiState ui, ShipSnapshot s) {
     final v = _opacityDrag ?? s.widgetOpacity;
     return ListTile(
       title: Text('위젯 배경 불투명도  $v%'),
@@ -240,28 +201,29 @@ class _SettingsPageState extends State<SettingsPage> {
         divisions: 20,
         label: '$v%',
         onChanged:
-            c.busy ? null : (x) => setState(() => _opacityDrag = x.round()),
+            ui.busy ? null : (x) => setState(() => _opacityDrag = x.round()),
         // 드래그 중 busy 가 켜져도 손을 떼면 항상 드래그 상태를 해제한다
         // (busy 이면 run 이 저장을 건너뛰고, 슬라이더는 저장된 값으로 돌아간다)
         onChangeEnd: (x) async {
-          await c.setWidgetOpacity(x.round());
+          await vm.setWidgetOpacity(x.round());
           if (mounted) setState(() => _opacityDrag = null);
         },
       ),
     );
   }
 
-  Widget _optionCard(ShipState s) {
+  Widget _optionCard(SettingsUiState ui, ShipSnapshot s) {
+    final c = ui.control;
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Column(children: [
-          _opacityTile(s),
-          const ListTile(
-            title: Text('날짜/시간 설정 열기'),
-            subtitle: Text('시간대를 직접 바꾸거나 자동 시간대를 끌 때'),
-            trailing: Icon(Icons.open_in_new, size: 18),
-            onTap: Native.openDateSettings,
+          _opacityTile(ui, s),
+          ListTile(
+            title: const Text('날짜/시간 설정 열기'),
+            subtitle: const Text('시간대를 직접 바꾸거나 자동 시간대를 끌 때'),
+            trailing: const Icon(Icons.open_in_new, size: 18),
+            onTap: vm.openDateSettings,
           ),
           SwitchListTile(
             title: const Text('Wi-Fi 없이도 동작 (실험)'),
@@ -270,15 +232,15 @@ class _SettingsPageState extends State<SettingsPage> {
                 '5555 대기는 재부팅하면 풀리고(다시 Wi-Fi 에서 한 번 연결 필요), USB 디버깅은 이 스위치를 끌 때까지 켜져 있습니다.\n'
                 '⚠ 5555 포트는 모든 네트워크에 열립니다. 처음 보는 기기가 접속하면 허용 창이 뜨니 모르는 요청은 거부하세요. '
                 '이미 "항상 허용"한 PC 는 창 없이 접속할 수 있습니다.'),
-            value: s.adbNoWifi,
-            onChanged: c.busy ? null : (v) => c.setAdbNoWifi(v),
+            value: c.noWifiMode,
+            onChanged: ui.busy || !ui.hasControl ? null : (v) => vm.setNoWifiMode(v),
           ),
           SwitchListTile(
             title: const Text('무선 디버깅 자동 켜기'),
             subtitle:
                 const Text('재부팅 후나 꺼져 있을 때 앱이 직접 켜고 다시 연결합니다 (신뢰한 Wi-Fi 에서만)'),
-            value: s.autoAdb,
-            onChanged: c.busy ? null : (v) => c.setAutoAdb(v),
+            value: c.autoReconnect,
+            onChanged: ui.busy || !ui.hasControl ? null : (v) => vm.setAutoReconnect(v),
           ),
           SwitchListTile(
             title: const Text('루트(su) 사용'),
@@ -288,7 +250,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     : '루트 확인 실패 — 루팅된 기기 전용')
                 : 'ADB가 안 될 때 대체 수단 (루팅 기기 전용)'),
             value: s.useRoot,
-            onChanged: c.busy ? null : (v) => c.setUseRoot(v),
+            onChanged: ui.busy ? null : (v) => vm.setUseRoot(v),
           ),
         ]),
       ),
@@ -296,10 +258,10 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
-String _autoRecoveryText(ShipState s) {
-  if (!s.autoAdb) return '꺼짐';
-  if (s.secureSettings) return '준비됨 — 재부팅 후 자동으로 다시 연결';
-  return s.adbEverConnected ? '권한 부여 실패 — 다시 연결해 보세요' : '첫 연결 후 자동으로 설정됩니다';
+String _autoRecoveryText(ControlStatus c) {
+  if (!c.autoReconnect) return '꺼짐';
+  if (c.secureSettingsGranted) return '준비됨 — 재부팅 후 자동으로 다시 연결';
+  return c.everConnected ? '권한 부여 실패 — 다시 연결해 보세요' : '첫 연결 후 자동으로 설정됩니다';
 }
 
 /// 긴 영문 소켓 에러를 상태 줄에 넣지 않고, 읽기 쉬운 한글로 요약한다.
@@ -329,7 +291,10 @@ class _PairResult {
 
 /// 페어링 입력 다이얼로그 — 컨트롤러/비동기 탐색 수명을 State 가 소유한다.
 class _PairDialog extends StatefulWidget {
-  const _PairDialog();
+  const _PairDialog({required this.discover});
+
+  /// 페어링 포트 자동 탐색 (없으면 null)
+  final Future<int?> Function() discover;
 
   @override
   State<_PairDialog> createState() => _PairDialogState();
@@ -347,7 +312,7 @@ class _PairDialogState extends State<_PairDialog> {
   }
 
   Future<void> _discover() async {
-    final p = await Native.adbDiscoverPairingPort();
+    final p = await widget.discover();
     if (!mounted) return;
     setState(() {
       _discovering = false;

@@ -2,13 +2,24 @@ package com.sinseunghyeon.doros
 
 import android.app.Activity
 import android.content.Context
+import io.flutter.plugin.common.BinaryMessenger
 
 /**
- * Store flavor stub: no ADB, no hidden API, no WRITE_SECURE_SETTINGS.
+ * store flavor 스텁: 기기 시간대 제어 없음 (표시 전용).
+ * 무선 디버깅·숨김 API·보안 설정 권한 코드는 crew 소스셋에만 있다.
  */
 object FlavorBridge {
     const val isCrew: Boolean = false
     const val flavorName: String = "store"
+
+    /** store 는 CrewControlApi 를 등록하지 않는다 → Dart 는 GuideDevicePlatform 을 쓴다 */
+    @Suppress("UNUSED_PARAMETER")
+    fun registerCrewApi(messenger: BinaryMessenger, ctx: Context, host: PlatformHost) {}
+
+    @Suppress("UNUSED_PARAMETER")
+    fun unregisterCrewApi(messenger: BinaryMessenger) {}
+
+    fun rootVerified(): Boolean? = null
 
     fun onAppStart(ctx: Context) {}
     fun onWidgetUpdate(ctx: Context) {}

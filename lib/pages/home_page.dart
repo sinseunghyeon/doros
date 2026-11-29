@@ -1,80 +1,55 @@
-
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../cat.dart';
-import '../native.dart';
-import '../ship_controller.dart';
+import '../core/ship/ship_snapshot.dart';
 import '../app_colors.dart';
 import '../ui.dart';
+import 'home_view_model.dart';
 
 /// 메인 탭: 고양이 선장 + 선박 시간 조절
-class HomePage extends StatefulWidget {
-  const HomePage({super.key, required this.controller});
-  final ShipController controller;
+class HomePage extends ConsumerStatefulWidget {
+  const HomePage({super.key});
 
   @override
-  State<HomePage> createState() => _HomePageState();
+  ConsumerState<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
-  int _bumpTick = 0;
-  String _catLine = '안녕하냥, 선장님 🐾';
-
-  static const _catLines = [
-    '선박 시간 맞춰뒀다냥!',
-    '좋은 항해 되라냥 ⛵',
-    '시간대만 바꿨다냥',
-    'UTC는 그대로다냥 👌',
-    '또 눌러도 괜찮다냥',
-  ];
-
-  ShipController get c => widget.controller;
-
-  /// [deltaMinutes]: ±60 / ±30
-  void _adjust(int deltaMinutes) {
-    setState(() {
-      _bumpTick++;
-      _catLine = (_catLines.toList()..shuffle()).first;
-    });
-    c.adjust(deltaMinutes);
-  }
+class _HomePageState extends ConsumerState<HomePage> {
+  HomeViewModel get vm => ref.read(homeViewModelProvider.notifier);
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: c,
-      builder: (context, _) {
-        final s = c.state;
-        if (s == null) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        return RefreshIndicator(
-          onRefresh: c.refresh,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-            children: [
-              _catHeader(),
-              const SizedBox(height: 10),
-              _clockCard(s),
-              const SizedBox(height: 12),
-              _ddayCard(s),
-              const SizedBox(height: 12),
-              _syncCard(s),
-            ],
-          ),
-        );
-      },
+    final ui = ref.watch(homeViewModelProvider);
+    final s = ui.snapshot;
+    if (s == null) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    return RefreshIndicator(
+      onRefresh: vm.refresh,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+        children: [
+          _catHeader(ui),
+          const SizedBox(height: 10),
+          _clockCard(ui, s),
+          const SizedBox(height: 12),
+          _ddayCard(ui, s),
+          const SizedBox(height: 12),
+          _syncCard(ui, s),
+        ],
+      ),
     );
   }
 
-  Widget _catHeader() {
+  Widget _catHeader(HomeUiState ui) {
     return Column(children: [
-      CatMascot(size: 150, bumpTick: _bumpTick),
-      SpeechBubble(c.busy ? '맞추는 중이다냥…' : _catLine),
+      CatMascot(size: 150, bumpTick: ui.bumpTick),
+      SpeechBubble(ui.bubble),
     ]);
   }
 
-  Widget _clockCard(ShipState s) {
+  Widget _clockCard(HomeUiState ui, ShipSnapshot s) {
     final theme = Theme.of(context).textTheme;
     return Card(
       child: Padding(
@@ -87,13 +62,12 @@ class _HomePageState extends State<HomePage> {
                   style: theme.labelMedium
                       ?.copyWith(color: AppColors.sub, letterSpacing: 1.4, fontWeight: FontWeight.w700)),
               const Spacer(),
-              _offsetPicker(s),
+              _offsetPicker(ui, s),
             ]),
             const SizedBox(height: 2),
             // 시계만 1초마다 갱신 (페이지 전체 리빌드 안 함)
-            ValueListenableBuilder<int>(
-              valueListenable: c.clock,
-              builder: (context, _, __) {
+            ClockTicker(
+              builder: (context) {
                 final utc = DateTime.now().toUtc();
                 final ship = utc.add(Duration(minutes: s.offsetMinutes));
                 final device = utc.add(Duration(minutes: s.systemOffsetMinutes));
@@ -119,11 +93,11 @@ class _HomePageState extends State<HomePage> {
               },
             ),
             const SizedBox(height: 16),
-            _adjustRow(s, 60),
+            _adjustRow(ui, 60),
             const SizedBox(height: 10),
-            _adjustRow(s, 30),
+            _adjustRow(ui, 30),
             const SizedBox(height: 12),
-            _statusLine(s),
+            _statusLine(ui, s),
           ],
         ),
       ),
@@ -131,16 +105,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   /// [step] 분 단위 ±버튼 한 줄 (60 → ±1h, 30 → ±30m)
-  Widget _adjustRow(ShipState s, int step) {
+  Widget _adjustRow(HomeUiState ui, int step) {
     final unit = step == 60 ? '1h' : '${step}m';
-    final atMin = s.offsetMinutes <= ShipState.minOffset;
-    final atMax = s.offsetMinutes >= ShipState.maxOffset;
     return Row(children: [
       Expanded(
         child: PawButton(
           label: '−$unit',
           hint: '늦추기',
-          onTap: c.busy || atMin ? null : () => _adjust(-step),
+          onTap: ui.busy || ui.atMin ? null : () => vm.adjust(-step),
         ),
       ),
       const SizedBox(width: 12),
@@ -148,30 +120,30 @@ class _HomePageState extends State<HomePage> {
         child: PawButton(
           label: '+$unit',
           hint: '당기기',
-          onTap: c.busy || atMax ? null : () => _adjust(step),
+          onTap: ui.busy || ui.atMax ? null : () => vm.adjust(step),
         ),
       ),
     ]);
   }
 
-  Widget _offsetPicker(ShipState s) {
+  Widget _offsetPicker(HomeUiState ui, ShipSnapshot s) {
     return DropdownButton<int>(
       value: s.offsetMinutes,
       underline: const SizedBox.shrink(),
       isDense: true,
       style: const TextStyle(fontFamily: 'Pretendard', fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
       items: [
-        for (var o = ShipState.minOffset; o <= ShipState.maxOffset; o += 30)
+        for (var o = ShipSnapshot.minOffset; o <= ShipSnapshot.maxOffset; o += 30)
           DropdownMenuItem(value: o, child: Text(offLabel(o))),
       ],
-      onChanged: c.busy ? null : (o) => o == null ? null : c.setOffset(o),
+      onChanged: ui.busy ? null : (o) => o == null ? null : vm.setOffset(o),
     );
   }
 
-  Widget _statusLine(ShipState s) {
+  Widget _statusLine(HomeUiState ui, ShipSnapshot s) {
     late final String text;
     late final Color color;
-    if (c.busy) {
+    if (ui.busy) {
       text = '적용 중…';
       color = AppColors.warn;
     } else if (!s.sync) {
@@ -180,10 +152,10 @@ class _HomePageState extends State<HomePage> {
     } else if (!s.systemSupported) {
       text = '${s.label}에 해당하는 시스템 시간대가 없어 표시만 합니다 — 기기 시계는 바뀌지 않습니다';
       color = AppColors.warn;
-    } else if (s.statusState == ShipState.stateWaiting && !s.systemMatches) {
+    } else if (s.status == ShipApplyStatus.waiting && !s.systemMatches) {
       text = s.statusText.isEmpty ? '적용 대기 — 연결되면 자동으로 적용합니다' : s.statusText;
       color = AppColors.warn;
-    } else if (s.statusState == ShipState.stateFail) {
+    } else if (s.status == ShipApplyStatus.fail) {
       text = s.statusText.isEmpty ? '적용 실패' : s.statusText;
       color = AppColors.fail;
     } else if (s.systemMatches) {
@@ -194,7 +166,7 @@ class _HomePageState extends State<HomePage> {
       color = AppColors.warn;
     }
     return Row(children: [
-      if (c.busy)
+      if (ui.busy)
         const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
       else
         Icon(Icons.circle, size: 10, color: color),
@@ -203,7 +175,7 @@ class _HomePageState extends State<HomePage> {
     ]);
   }
 
-  Widget _ddayCard(ShipState s) {
+  Widget _ddayCard(HomeUiState ui, ShipSnapshot s) {
     final theme = Theme.of(context).textTheme;
     final label = s.ddayLabel;
     return Card(
@@ -227,13 +199,13 @@ class _HomePageState extends State<HomePage> {
           ),
           IconButton(
             tooltip: label == null ? '디데이 추가' : '디데이 수정',
-            onPressed: c.busy ? null : () => _editDday(s),
+            onPressed: ui.busy ? null : () => _editDday(s),
             icon: Icon(label == null ? Icons.add : Icons.edit_outlined),
           ),
           if (label != null)
             IconButton(
               tooltip: '디데이 삭제',
-              onPressed: c.busy ? null : () => c.setDday('', null),
+              onPressed: ui.busy ? null : vm.clearDday,
               icon: const Icon(Icons.delete_outline),
             ),
         ]),
@@ -241,7 +213,7 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<void> _editDday(ShipState s) async {
+  Future<void> _editDday(ShipSnapshot s) async {
     // 기본 날짜: 선박 시간 기준 오늘
     final shipNow = DateTime.now().toUtc().add(Duration(minutes: s.offsetMinutes));
     final today = DateTime(shipNow.year, shipNow.month, shipNow.day);
@@ -253,10 +225,10 @@ class _HomePageState extends State<HomePage> {
       ),
     );
     if (r == null || !mounted) return;
-    await c.setDday(r.title, r.date);
+    await vm.setDday(r.title, r.date);
   }
 
-  Widget _syncCard(ShipState s) {
+  Widget _syncCard(HomeUiState ui, ShipSnapshot s) {
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
@@ -266,18 +238,18 @@ class _HomePageState extends State<HomePage> {
             subtitle: const Text(
                 '끄면 위젯/앱에만 선박 시간을 표시합니다. 켜면 시스템 시간대를 바꿉니다. UTC 기준 시각은 건드리지 않습니다.'),
             value: s.sync,
-            onChanged: c.busy ? null : (v) => c.setSync(v),
+            onChanged: ui.busy ? null : (v) => vm.setSync(v),
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Wrap(spacing: 8, runSpacing: 8, children: [
               OutlinedButton.icon(
-                onPressed: c.busy || !s.sync ? null : c.reapply,
+                onPressed: ui.busy || !s.sync ? null : vm.reapply,
                 icon: const Icon(Icons.sync, size: 18),
                 label: const Text('지금 다시 적용'),
               ),
               OutlinedButton.icon(
-                onPressed: c.busy ? null : c.adoptSystemOffset,
+                onPressed: ui.busy ? null : vm.adoptSystemOffset,
                 icon: const Icon(Icons.download, size: 18),
                 label: const Text('기기 시간대로 맞추기'),
               ),
