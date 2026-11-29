@@ -4,7 +4,9 @@
 //
 // - HostDeviceApi: 모든 빌드 (Android crew·store, iOS)
 // - CrewControlApi: Android crew 빌드만 등록 (store·iOS는 등록하지 않음)
-// - ShipBridgeApi: M3 이행용. 설정·위젯 상태가 Dart로 옮겨지는 M4에서 제거
+// - ShipBridgeApi: 이행용 잔여 브리지 (M4). 설정·오프셋·디데이·위젯 상태의 원본은 이제 Dart
+//   (SettingsRepository + WidgetBridge). 남은 것은 기존 ship_time prefs 1회 읽기·미러,
+//   기기 정보, 루트 옵션, 진단 로그뿐이며 M5(로그 Dart화)·M6(죽은 Kotlin 삭제)에서 없앤다.
 
 import 'package:pigeon/pigeon.dart';
 
@@ -175,113 +177,78 @@ abstract class CrewControlApi {
   List<String> drainNativeLog();
 }
 
-// ───────────────────────── ShipBridgeApi (M3 이행용) ─────────────────────────
+// ───────────────────────── ShipBridgeApi (M4 잔여 이행용) ─────────────────────────
 
-class ShipSnapshotDto {
-  ShipSnapshotDto({
+/// 기존 네이티브 SharedPreferences(`ship_time`) 값. 첫 실행 이전(migration)과 미러에 쓴다.
+class LegacyPrefsDto {
+  LegacyPrefsDto({
     required this.offsetMinutes,
-    required this.label,
-    this.zoneId,
-    required this.systemSupported,
+    required this.hasOffset,
     required this.ddayTitle,
     this.ddayDate,
-    this.ddayDays,
-    this.ddayLabel,
     required this.widgetOpacity,
     required this.sync,
     required this.useRoot,
-    this.rootVerified,
-    required this.statusState,
-    required this.statusText,
-    required this.systemZone,
-    required this.systemOffsetMinutes,
-    required this.autoTimeZone,
-    required this.pendingApply,
-    required this.sentryEnabled,
-    required this.sdk,
-    required this.release,
-    required this.device,
-    this.lastOk,
-    this.lastMessage,
   });
 
-  /// 선박 시간 UTC 오프셋 (분, 30분 단위)
+  /// 선박 시간 UTC 오프셋 (분). 저장된 값이 없으면 기기 오프셋 (기존 Prefs 동작)
   int offsetMinutes;
-  String label;
 
-  /// 시스템에 적용할 시간대. 없으면 null (표시 전용)
-  String? zoneId;
-  bool systemSupported;
+  /// 저장된 오프셋이 실제로 있었음 (없으면 [offsetMinutes] 는 기기 오프셋)
+  bool hasOffset;
 
   String ddayTitle;
 
   /// "yyyy-MM-dd". 없으면 null
   String? ddayDate;
-  int? ddayDays;
-  String? ddayLabel;
 
   /// 위젯 배경 불투명도 0~100 %
   int widgetOpacity;
   bool sync;
   bool useRoot;
-  bool? rootVerified;
+}
 
-  /// 0 none, 1 ok, 2 fail, 3 pending, 4 waiting
-  int statusState;
-  String statusText;
+/// 로그·진단 화면에 보이는 기기 정보
+class DeviceInfoDto {
+  DeviceInfoDto({
+    required this.sdk,
+    required this.release,
+    required this.device,
+    required this.sentryEnabled,
+    required this.useRoot,
+    this.rootVerified,
+  });
 
-  String systemZone;
-  int systemOffsetMinutes;
-
-  /// 1 자동, 0 수동, -1 모름
-  int autoTimeZone;
-
-  /// 시스템에 아직 적용하지 못한 변경이 있음
-  bool pendingApply;
-
-  bool sentryEnabled;
   int sdk;
   String release;
   String device;
 
-  /// 직전 동작(adjust/setOffset/reapply) 결과. 그 외에는 null
-  bool? lastOk;
-  String? lastMessage;
+  /// release 이고 Sentry DSN 이 있을 때만 true (M5 에서 Crashlytics 로 교체)
+  bool sentryEnabled;
+  bool useRoot;
+  bool? rootVerified;
 }
 
 @HostApi()
 abstract class ShipBridgeApi {
-  @async
-  ShipSnapshotDto getSnapshot();
+  /// 기존 `ship_time` prefs 를 한 번 읽는다 (Dart prefs 에 doros.migrated_v1 이 없을 때만)
+  LegacyPrefsDto readLegacyPrefs();
+
+  /// Dart 가 원본인 설정을 기존 `ship_time` prefs 에 비춰 둔다.
+  /// crew 네이티브 재연결(적용 대기 zone)·디버그 훅·위젯 폴백이 같은 값을 보도록 하는 이행용.
+  void mirrorLegacyPrefs(LegacyPrefsDto prefs);
+
+  DeviceInfoDto getDeviceInfo();
 
   @async
-  ShipSnapshotDto adjustOffset(int deltaMinutes);
-
-  @async
-  ShipSnapshotDto setOffset(int offsetMinutes);
-
-  @async
-  ShipSnapshotDto reapply();
-
-  @async
-  ShipSnapshotDto adoptSystemOffset();
-
-  @async
-  ShipSnapshotDto setSync(bool enabled);
-
-  /// [date] 가 null 이면 디데이 삭제
-  @async
-  ShipSnapshotDto setDday(String title, String? date);
-
-  @async
-  ShipSnapshotDto setWidgetOpacity(int percent);
-
-  @async
-  ShipSnapshotDto setUseRoot(bool enabled);
+  DeviceInfoDto setUseRoot(bool enabled);
 
   String getLog();
 
   void clearLog();
+
+  /// Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전)
+  void appendLog(List<String> lines);
 
   void reportError(String message, String? stack);
 }

@@ -1,6 +1,6 @@
 import '../time/zones.dart';
 
-/// 상태 줄 코드 (Kotlin Prefs.STATE_* 와 같은 값)
+/// 기기 시간대 적용 상태 (값 순서는 기존 Kotlin Prefs.STATE_* 와 같다)
 enum ShipApplyStatus {
   none,
   ok,
@@ -14,8 +14,9 @@ enum ShipApplyStatus {
       code >= 0 && code < values.length ? values[code] : none;
 }
 
-/// 선박 시간 상태의 불변 스냅샷. M3 에서는 네이티브(Prefs)가 원본이고
-/// [ShipBridge] 가 타입 있는 DTO 를 이 모델로 바꿔 준다. M4 에서 Dart Repository 로 옮긴다.
+/// 화면에 보이는 선박 시간 상태의 불변 스냅샷.
+/// M4 부터 설정 원본은 Dart `SettingsRepository` 이고, `ShipControllerNotifier` 가
+/// 설정·기기 시간대·연결 상태·기기 정보로 이 모델을 조립한다.
 final class ShipSnapshot {
   const ShipSnapshot({
     required this.offsetMinutes,

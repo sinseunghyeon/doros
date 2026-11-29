@@ -42,9 +42,21 @@ class CrewControlApiImpl(
             if (offsetMs == null) {
                 ApplyResultDto(ok = false, waiting = false, message = "알 수 없는 시간대: $zoneId", logLines = emptyList())
             } else {
-                val out = FlavorBridge.applySystemZone(ctx, offsetMs / 60_000, zoneId, budgetMs)
+                val offset = offsetMs / 60_000
                 val p = Prefs(ctx)
+                // 오프셋 원본은 Dart(M4). 적용 대기 중 네이티브 재연결이 같은 zone 을 적용하도록 비춰 둔다
+                p.offsetMinutes = offset
+                p.setStatus(Prefs.STATE_PENDING, "적용 중…")
+                val out = FlavorBridge.applySystemZone(ctx, offset, zoneId, budgetMs)
                 p.pendingApply = out.waiting
+                p.setStatus(
+                    when {
+                        out.ok -> Prefs.STATE_OK
+                        out.waiting -> Prefs.STATE_WAITING
+                        else -> Prefs.STATE_FAIL
+                    },
+                    out.message,
+                )
                 if (out.waiting) FlavorBridge.onWaitingApply(ctx)
                 ApplyResultDto(ok = out.ok, waiting = out.waiting, message = out.message, logLines = emptyList())
             }

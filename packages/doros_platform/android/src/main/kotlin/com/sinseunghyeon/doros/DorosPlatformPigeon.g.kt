@@ -224,97 +224,84 @@ data class PairingStartDto (
   }
 }
 
-/** Generated class from Pigeon that represents data sent in messages. */
-data class ShipSnapshotDto (
-  /** 선박 시간 UTC 오프셋 (분, 30분 단위) */
+/**
+ * 기존 네이티브 SharedPreferences(`ship_time`) 값. 첫 실행 이전(migration)과 미러에 쓴다.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class LegacyPrefsDto (
+  /** 선박 시간 UTC 오프셋 (분). 저장된 값이 없으면 기기 오프셋 (기존 Prefs 동작) */
   val offsetMinutes: Long,
-  val label: String,
-  /** 시스템에 적용할 시간대. 없으면 null (표시 전용) */
-  val zoneId: String? = null,
-  val systemSupported: Boolean,
+  /** 저장된 오프셋이 실제로 있었음 (없으면 [offsetMinutes] 는 기기 오프셋) */
+  val hasOffset: Boolean,
   val ddayTitle: String,
   /** "yyyy-MM-dd". 없으면 null */
   val ddayDate: String? = null,
-  val ddayDays: Long? = null,
-  val ddayLabel: String? = null,
   /** 위젯 배경 불투명도 0~100 % */
   val widgetOpacity: Long,
   val sync: Boolean,
-  val useRoot: Boolean,
-  val rootVerified: Boolean? = null,
-  /** 0 none, 1 ok, 2 fail, 3 pending, 4 waiting */
-  val statusState: Long,
-  val statusText: String,
-  val systemZone: String,
-  val systemOffsetMinutes: Long,
-  /** 1 자동, 0 수동, -1 모름 */
-  val autoTimeZone: Long,
-  /** 시스템에 아직 적용하지 못한 변경이 있음 */
-  val pendingApply: Boolean,
-  val sentryEnabled: Boolean,
-  val sdk: Long,
-  val release: String,
-  val device: String,
-  /** 직전 동작(adjust/setOffset/reapply) 결과. 그 외에는 null */
-  val lastOk: Boolean? = null,
-  val lastMessage: String? = null
+  val useRoot: Boolean
 )
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): ShipSnapshotDto {
+    fun fromList(pigeonVar_list: List<Any?>): LegacyPrefsDto {
       val offsetMinutes = pigeonVar_list[0] as Long
-      val label = pigeonVar_list[1] as String
-      val zoneId = pigeonVar_list[2] as String?
-      val systemSupported = pigeonVar_list[3] as Boolean
-      val ddayTitle = pigeonVar_list[4] as String
-      val ddayDate = pigeonVar_list[5] as String?
-      val ddayDays = pigeonVar_list[6] as Long?
-      val ddayLabel = pigeonVar_list[7] as String?
-      val widgetOpacity = pigeonVar_list[8] as Long
-      val sync = pigeonVar_list[9] as Boolean
-      val useRoot = pigeonVar_list[10] as Boolean
-      val rootVerified = pigeonVar_list[11] as Boolean?
-      val statusState = pigeonVar_list[12] as Long
-      val statusText = pigeonVar_list[13] as String
-      val systemZone = pigeonVar_list[14] as String
-      val systemOffsetMinutes = pigeonVar_list[15] as Long
-      val autoTimeZone = pigeonVar_list[16] as Long
-      val pendingApply = pigeonVar_list[17] as Boolean
-      val sentryEnabled = pigeonVar_list[18] as Boolean
-      val sdk = pigeonVar_list[19] as Long
-      val release = pigeonVar_list[20] as String
-      val device = pigeonVar_list[21] as String
-      val lastOk = pigeonVar_list[22] as Boolean?
-      val lastMessage = pigeonVar_list[23] as String?
-      return ShipSnapshotDto(offsetMinutes, label, zoneId, systemSupported, ddayTitle, ddayDate, ddayDays, ddayLabel, widgetOpacity, sync, useRoot, rootVerified, statusState, statusText, systemZone, systemOffsetMinutes, autoTimeZone, pendingApply, sentryEnabled, sdk, release, device, lastOk, lastMessage)
+      val hasOffset = pigeonVar_list[1] as Boolean
+      val ddayTitle = pigeonVar_list[2] as String
+      val ddayDate = pigeonVar_list[3] as String?
+      val widgetOpacity = pigeonVar_list[4] as Long
+      val sync = pigeonVar_list[5] as Boolean
+      val useRoot = pigeonVar_list[6] as Boolean
+      return LegacyPrefsDto(offsetMinutes, hasOffset, ddayTitle, ddayDate, widgetOpacity, sync, useRoot)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       offsetMinutes,
-      label,
-      zoneId,
-      systemSupported,
+      hasOffset,
       ddayTitle,
       ddayDate,
-      ddayDays,
-      ddayLabel,
       widgetOpacity,
       sync,
       useRoot,
-      rootVerified,
-      statusState,
-      statusText,
-      systemZone,
-      systemOffsetMinutes,
-      autoTimeZone,
-      pendingApply,
-      sentryEnabled,
+    )
+  }
+}
+
+/**
+ * 로그·진단 화면에 보이는 기기 정보
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class DeviceInfoDto (
+  val sdk: Long,
+  val release: String,
+  val device: String,
+  /** release 이고 Sentry DSN 이 있을 때만 true (M5 에서 Crashlytics 로 교체) */
+  val sentryEnabled: Boolean,
+  val useRoot: Boolean,
+  val rootVerified: Boolean? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): DeviceInfoDto {
+      val sdk = pigeonVar_list[0] as Long
+      val release = pigeonVar_list[1] as String
+      val device = pigeonVar_list[2] as String
+      val sentryEnabled = pigeonVar_list[3] as Boolean
+      val useRoot = pigeonVar_list[4] as Boolean
+      val rootVerified = pigeonVar_list[5] as Boolean?
+      return DeviceInfoDto(sdk, release, device, sentryEnabled, useRoot, rootVerified)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
       sdk,
       release,
       device,
-      lastOk,
-      lastMessage,
+      sentryEnabled,
+      useRoot,
+      rootVerified,
     )
   }
 }
@@ -353,7 +340,12 @@ private open class DorosPlatformPigeonPigeonCodec : StandardMessageCodec() {
       }
       135.toByte() -> {
         return (readValue(buffer) as? List<Any?>)?.let {
-          ShipSnapshotDto.fromList(it)
+          LegacyPrefsDto.fromList(it)
+        }
+      }
+      136.toByte() -> {
+        return (readValue(buffer) as? List<Any?>)?.let {
+          DeviceInfoDto.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -385,8 +377,12 @@ private open class DorosPlatformPigeonPigeonCodec : StandardMessageCodec() {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is ShipSnapshotDto -> {
+      is LegacyPrefsDto -> {
         stream.write(135)
+        writeValue(stream, value.toList())
+      }
+      is DeviceInfoDto -> {
+        stream.write(136)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -689,18 +685,19 @@ interface CrewControlApi {
 }
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface ShipBridgeApi {
-  fun getSnapshot(callback: (Result<ShipSnapshotDto>) -> Unit)
-  fun adjustOffset(deltaMinutes: Long, callback: (Result<ShipSnapshotDto>) -> Unit)
-  fun setOffset(offsetMinutes: Long, callback: (Result<ShipSnapshotDto>) -> Unit)
-  fun reapply(callback: (Result<ShipSnapshotDto>) -> Unit)
-  fun adoptSystemOffset(callback: (Result<ShipSnapshotDto>) -> Unit)
-  fun setSync(enabled: Boolean, callback: (Result<ShipSnapshotDto>) -> Unit)
-  /** [date] 가 null 이면 디데이 삭제 */
-  fun setDday(title: String, date: String?, callback: (Result<ShipSnapshotDto>) -> Unit)
-  fun setWidgetOpacity(percent: Long, callback: (Result<ShipSnapshotDto>) -> Unit)
-  fun setUseRoot(enabled: Boolean, callback: (Result<ShipSnapshotDto>) -> Unit)
+  /** 기존 `ship_time` prefs 를 한 번 읽는다 (Dart prefs 에 doros.migrated_v1 이 없을 때만) */
+  fun readLegacyPrefs(): LegacyPrefsDto
+  /**
+   * Dart 가 원본인 설정을 기존 `ship_time` prefs 에 비춰 둔다.
+   * crew 네이티브 재연결(적용 대기 zone)·디버그 훅·위젯 폴백이 같은 값을 보도록 하는 이행용.
+   */
+  fun mirrorLegacyPrefs(prefs: LegacyPrefsDto)
+  fun getDeviceInfo(): DeviceInfoDto
+  fun setUseRoot(enabled: Boolean, callback: (Result<DeviceInfoDto>) -> Unit)
   fun getLog(): String
   fun clearLog()
+  /** Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전) */
+  fun appendLog(lines: List<String>)
   fun reportError(message: String, stack: String?)
 
   companion object {
@@ -713,155 +710,48 @@ interface ShipBridgeApi {
     fun setUp(binaryMessenger: BinaryMessenger, api: ShipBridgeApi?, messageChannelSuffix: String = "") {
       val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.getSnapshot$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.readLegacyPrefs$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            api.getSnapshot{ result: Result<ShipSnapshotDto> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(wrapResult(data))
-              }
+            val wrapped: List<Any?> = try {
+              listOf(api.readLegacyPrefs())
+            } catch (exception: Throwable) {
+              wrapError(exception)
             }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.adjustOffset$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.mirrorLegacyPrefs$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val deltaMinutesArg = args[0] as Long
-            api.adjustOffset(deltaMinutesArg) { result: Result<ShipSnapshotDto> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(wrapResult(data))
-              }
+            val prefsArg = args[0] as LegacyPrefsDto
+            val wrapped: List<Any?> = try {
+              api.mirrorLegacyPrefs(prefsArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              wrapError(exception)
             }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.setOffset$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val offsetMinutesArg = args[0] as Long
-            api.setOffset(offsetMinutesArg) { result: Result<ShipSnapshotDto> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(wrapResult(data))
-              }
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.reapply$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.getDeviceInfo$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
-            api.reapply{ result: Result<ShipSnapshotDto> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(wrapResult(data))
-              }
+            val wrapped: List<Any?> = try {
+              listOf(api.getDeviceInfo())
+            } catch (exception: Throwable) {
+              wrapError(exception)
             }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.adoptSystemOffset$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            api.adoptSystemOffset{ result: Result<ShipSnapshotDto> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(wrapResult(data))
-              }
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.setSync$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val enabledArg = args[0] as Boolean
-            api.setSync(enabledArg) { result: Result<ShipSnapshotDto> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(wrapResult(data))
-              }
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.setDday$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val titleArg = args[0] as String
-            val dateArg = args[1] as String?
-            api.setDday(titleArg, dateArg) { result: Result<ShipSnapshotDto> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(wrapResult(data))
-              }
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.setWidgetOpacity$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val percentArg = args[0] as Long
-            api.setWidgetOpacity(percentArg) { result: Result<ShipSnapshotDto> ->
-              val error = result.exceptionOrNull()
-              if (error != null) {
-                reply.reply(wrapError(error))
-              } else {
-                val data = result.getOrNull()
-                reply.reply(wrapResult(data))
-              }
-            }
+            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)
@@ -873,7 +763,7 @@ interface ShipBridgeApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val enabledArg = args[0] as Boolean
-            api.setUseRoot(enabledArg) { result: Result<ShipSnapshotDto> ->
+            api.setUseRoot(enabledArg) { result: Result<DeviceInfoDto> ->
               val error = result.exceptionOrNull()
               if (error != null) {
                 reply.reply(wrapError(error))
@@ -908,6 +798,24 @@ interface ShipBridgeApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               api.clearLog()
+              listOf(null)
+            } catch (exception: Throwable) {
+              wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.appendLog$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val linesArg = args[0] as List<String>
+            val wrapped: List<Any?> = try {
+              api.appendLog(linesArg)
               listOf(null)
             } catch (exception: Throwable) {
               wrapError(exception)
