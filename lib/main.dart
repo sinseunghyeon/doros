@@ -1,9 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
-import 'native.dart';
+import 'app/providers.dart';
+import 'platform/device_platform_factory.dart';
+import 'platform/ship_bridge.dart';
+
+final ShipBridge _errorBridge = PigeonShipBridge();
 
 void main() {
   // 크래시 원인을 정확히 잡기 위한 상세 로깅.
@@ -27,7 +32,15 @@ void main() {
     _report(details.exceptionAsString(), details.stack);
   };
 
-  runZonedGuarded(() => runApp(const ShipTimeApp()), (e, st) {
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    // crew → CrewDevicePlatform, store·iOS → GuideDevicePlatform
+    final platform = await createDevicePlatform();
+    runApp(ProviderScope(
+      overrides: [devicePlatformProvider.overrideWithValue(platform)],
+      child: const ShipTimeApp(),
+    ));
+  }, (e, st) {
     debugPrint('════════ SHIPTIME-ZONE-ERR ════════');
     debugPrint('$e');
     debugPrintStack(stackTrace: st, maxFrames: 40);
@@ -36,8 +49,8 @@ void main() {
 }
 
 void _report(String message, StackTrace? stack) {
-  unawaited(Native.reportError(message, stack?.toString()).then<void>(
-    (_) {},
-    onError: (Object error, StackTrace trace) {},
-  ));
+  unawaited(_errorBridge.reportError(message, stack?.toString()).then<void>(
+        (_) {},
+        onError: (Object error, StackTrace trace) {},
+      ));
 }

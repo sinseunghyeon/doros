@@ -1,50 +1,45 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'app/providers.dart';
 import 'app_colors.dart';
 
 import 'pages/home_page.dart';
 import 'pages/log_page.dart';
 import 'pages/settings_page.dart';
-import 'ship_controller.dart';
 
-/// 하단 탭 셸 — 컨트롤러를 소유하고 스낵바/생명주기를 처리한다.
-class RootShell extends StatefulWidget {
+/// 하단 탭 셸 — 스낵바/생명주기를 처리한다. 상태는 Riverpod Provider 가 소유한다.
+class RootShell extends ConsumerStatefulWidget {
   const RootShell({super.key});
 
   @override
-  State<RootShell> createState() => _RootShellState();
+  ConsumerState<RootShell> createState() => _RootShellState();
 }
 
-class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
-  final ShipController _c = ShipController();
+class _RootShellState extends ConsumerState<RootShell>
+    with WidgetsBindingObserver {
   int _index = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _c.toast.addListener(_onToast);
-    _c.start();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _c.toast.removeListener(_onToast);
-    // 자식(AnimatedBuilder/ValueListenableBuilder)이 먼저 unmount 된 뒤에
-    // 컨트롤러를 버려야 InheritedWidget/_dependents assertion 을 피한다.
-    final c = _c;
-    WidgetsBinding.instance.addPostFrameCallback((_) => c.dispose());
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _c.refresh();
+    if (state == AppLifecycleState.resumed) {
+      ref.read(shipStateProvider.notifier).refresh();
+    }
   }
 
-  void _onToast() {
-    final t = _c.toast.value;
+  void _onToast(ToastMsg? t) {
     if (t == null) return;
     // 빌드/라우트 전환 도중 스낵바를 띄우면 프레임워크 assertion 이 날 수 있어 다음 프레임으로 미룬다
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -63,10 +58,11 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final pages = [
-      HomePage(controller: _c),
-      SettingsPage(controller: _c),
-      LogPage(controller: _c),
+    ref.listen<ToastMsg?>(toastProvider, (_, next) => _onToast(next));
+    const pages = [
+      HomePage(),
+      SettingsPage(),
+      LogPage(),
     ];
     return Scaffold(
       // 상단 헤더는 시간 탭에만 — 다른 탭은 내용이 곧 제목이라 헤더 없이 깔끔하게
@@ -76,7 +72,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
               title: _header(),
               actions: [
                 IconButton(
-                  onPressed: _c.refresh,
+                  onPressed: ref.read(shipStateProvider.notifier).refresh,
                   icon: const Icon(Icons.refresh, color: AppColors.sub),
                   tooltip: '새로고침',
                 ),

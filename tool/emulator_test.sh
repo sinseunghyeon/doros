@@ -112,7 +112,7 @@ run_cmd() { # run_cmd <cmd> [offset]  → LAST 에 RESULT 줄 저장
   A logcat -c >/dev/null 2>&1
   # -f 0x10000020 = FLAG_RECEIVER_FOREGROUND | FLAG_INCLUDE_STOPPED_PACKAGES
   # (Android 14+ 는 캐시된 앱으로 가는 백그라운드 브로드캐스트를 수십 초까지 미룬다)
-  A shell am broadcast -f 268435488 -n "$PKG/.DebugCommandReceiver" -a "$PKG.debug.CMD" \
+  A shell am broadcast -f 268435488 -n "$PKG/com.sinseunghyeon.doros.DebugCommandReceiver" -a "$PKG.debug.CMD" \
       --es cmd "$1" --es id "$id" ${extra[@]+"${extra[@]}"} >/dev/null 2>&1
   LAST=""
   for _ in $(seq 1 80); do
@@ -260,7 +260,7 @@ for API in "${APIS[@]}"; do
       info "에뮬레이터 adbd :5555 (인증 없음) → 앱 ADB 경로 자동 연결"
     fi
   fi
-  A shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1
+  A shell am start -n "$PKG/com.sinseunghyeon.doros.MainActivity" >/dev/null 2>&1
   sleep 3
   run_cmd state
   if [ $auto_adb = 0 ]; then

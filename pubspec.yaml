@@ -11,11 +11,13 @@ dependencies:
     sdk: flutter
   doros_platform:
     path: packages/doros_platform
+  flutter_riverpod: ^2.6.1
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  pigeon: ^22.7.2
 
 flutter:
   uses-material-design: true

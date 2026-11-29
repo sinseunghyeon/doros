@@ -15,7 +15,7 @@
             android:name=".DebugCommandReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.sinseunghyeon.doros.debug.CMD" />
+                <action android:name="${applicationId}.debug.CMD" />
             </intent-filter>
         </receiver>
     </application>

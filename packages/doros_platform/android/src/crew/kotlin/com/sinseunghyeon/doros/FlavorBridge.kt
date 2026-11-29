@@ -8,12 +8,24 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import io.flutter.plugin.common.BinaryMessenger
 
 object FlavorBridge {
     const val isCrew: Boolean = true
     const val flavorName: String = "crew"
 
     private class Strategy(val name: String, val run: () -> String)
+
+    /** crew 만 CrewControlApi 를 등록한다 */
+    fun registerCrewApi(messenger: BinaryMessenger, ctx: Context, host: PlatformHost) {
+        CrewControlApi.setUp(messenger, CrewControlApiImpl(ctx.applicationContext, host))
+    }
+
+    fun unregisterCrewApi(messenger: BinaryMessenger) {
+        CrewControlApi.setUp(messenger, null)
+    }
+
+    fun rootVerified(): Boolean? = RootPriv.verified
 
     fun onAppStart(ctx: Context) {
         AdbPriv.init(ctx)
