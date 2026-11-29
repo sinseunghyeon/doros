@@ -61,6 +61,8 @@ dependencies {
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
     // 진단 로그·미처리 예외. 위젯 프로세스에서도 초기화되도록 네이티브 SDK.
     implementation("io.sentry:sentry-android:8.65.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 /** android/local.properties (SDK 경로와 함께 두는 로컬 파일). 없으면 빈 문자열. */
