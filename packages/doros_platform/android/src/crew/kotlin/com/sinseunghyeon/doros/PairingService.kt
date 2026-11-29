@@ -117,13 +117,13 @@ class PairingService : Service() {
                 AdbPriv.pair(p, code)
             } catch (t: Throwable) {
                 Log.w(TAG, "페어링 예외", t)
-                ErrorReport.failure("페어링 예외", t)
+                DorosPlatformHooks.reportFailure("페어링 예외", t)
                 false
             }
             Log.i(TAG, "페어링 결과: ok=$ok err=${AdbPriv.lastError}")
             if (ok) {
                 Prefs(app).appendLog(listOf("✓ 알림으로 페어링·연결 완료 (포트 $p)") + WirelessAdb.onAdbReady(app))
-                WidgetUpdater.updateAll(app)
+                DorosPlatformHooks.updateWidgets(app)
                 notify(done("페어링 완료", "이제 위젯 버튼으로 시스템 시간대가 바뀝니다."))
                 stopForegroundKeep()
                 running = false
@@ -165,11 +165,11 @@ class PairingService : Service() {
         ensureChannel(this)
         val open = PendingIntent.getActivity(
             this, 0,
-            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            (packageManager.getLaunchIntentForPackage(packageName) ?: Intent()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_IMMUTABLE,
         )
         return Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_stat_ship)
+            .setSmallIcon(com.sinseunghyeon.doros.platform.R.drawable.ic_stat_ship)
             .setContentIntent(open)
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_STATUS)

@@ -1,0 +1,63 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 같은 기기 무선 디버깅(adbd) 연결 (crew 전용) -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="33" />
+
+    <!-- 알림으로 페어링 코드 입력 (foreground 서비스가 페어링 포트를 mDNS 로 탐색) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- 부팅 후 무선 디버깅 자동 켜기·재연결 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- 첫 ADB 연결 때 앱이 스스로 grant (pm grant) → 무선 디버깅·자동 시간대를 앱이 직접 끄고 켬 -->
+    <uses-permission
+        android:name="android.permission.WRITE_SECURE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
+
+    <application>
+        <!-- 알림 페어링 -->
+        <service
+            android:name="com.sinseunghyeon.doros.PairingService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
+        <!-- 부팅 후 자동 재연결 -->
+        <receiver
+            android:name="com.sinseunghyeon.doros.BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 하루 두 번 ADB 접속 (7일 미접속 시 시스템이 페어링 키를 지우는 것 방지) -->
+        <service
+            android:name="com.sinseunghyeon.doros.AdbKeepAliveJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Wi-Fi 연결 이벤트 (ConnectivityManager.registerNetworkCallback PendingIntent) -->
+        <receiver
+            android:name="com.sinseunghyeon.doros.WifiAvailableReceiver"
+            android:exported="false" />
+
+        <!-- (선택) Device Owner 로 등록된 경우 DevicePolicyManager.setTimeZone 사용 -->
+        <receiver
+            android:name="com.sinseunghyeon.doros.ShipAdminReceiver"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

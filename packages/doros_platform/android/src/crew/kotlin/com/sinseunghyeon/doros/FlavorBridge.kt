@@ -1,87 +1,149 @@
 package com.sinseunghyeon.doros
 
+import android.Manifest
+import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 
-/**
- * 선박 시간 변경의 단일 진입점. 위젯 버튼과 Flutter 앱 모두 여기를 호출한다.
- *
- * 시스템 시간대 변경 전략 (위에서부터 시도, 각 단계 후 persist.sys.timezone 으로 검증):
- *  0. Device Owner 로 등록돼 있으면 DevicePolicyManager.setTimeZone (공식 API)
- *  1. ADB(무선 디버깅) / Root 로 셸 권한
- *  2. `cmd time_zone_detector suggest_manual_time_zone` (Android 12+)
- *  3. `service call alarm <code> s16 <zone>`
- *  4. Root 전용: setprop + TIMEZONE_CHANGED 브로드캐스트 (최후 수단)
- */
-object ShipTimeController {
-    private val lock = Any()
-
-    /** waiting: 권한 경로(ADB)가 없어 적용하지 못함 → 연결되면 자동 적용 */
-    data class Outcome(val ok: Boolean, val message: String, val waiting: Boolean = false)
+object FlavorBridge {
+    const val isCrew: Boolean = true
+    const val flavorName: String = "crew"
 
     private class Strategy(val name: String, val run: () -> String)
 
-    // 현재 오프셋 읽기까지 잠금 안에서 해야 위젯 연타 시 두 스레드가 같은 값을 읽지 않는다
-    /** deltaMin: 분 단위 (±60, ±30) */
-    fun adjust(ctx: Context, deltaMin: Int, budgetMs: Long = 8000): Outcome = synchronized(lock) {
-        setOffset(ctx, Prefs(ctx).offsetMinutes + deltaMin, budgetMs)
+    fun onAppStart(ctx: Context) {
+        AdbPriv.init(ctx)
+        if (WirelessAdb.autoAllowed(ctx)) {
+            WirelessAdb.watchWifi(ctx)
+            AdbKeepAliveJob.schedule(ctx)
+        }
     }
 
-    /** newOffsetMin: 분 단위 UTC 오프셋 */
-    fun setOffset(ctx: Context, newOffsetMin: Int, budgetMs: Long = 8000): Outcome = synchronized(lock) {
-        val app = ctx.applicationContext
-        val p = Prefs(app)
-        val o = Zones.clamp(newOffsetMin)
-        p.offsetMinutes = o
-        if (!p.sync) {
-            p.pendingApply = false
-            p.setStatus(Prefs.STATE_NONE, "표시 전용")
-            WidgetUpdater.updateAll(app)
-            return Outcome(true, "선박 시간 ${Zones.label(o)} (시스템 미연동)")
+    fun onWidgetUpdate(ctx: Context) {
+        if (WirelessAdb.autoAllowed(ctx)) {
+            WirelessAdb.watchWifi(ctx)
+            AdbKeepAliveJob.schedule(ctx)
         }
-        val target = Zones.zoneId(o)
-        if (target == null) {
-            // +1:30 같은 값은 tzdata 에 고정 시간대가 없어 시스템에 적용할 수 없다
-            p.pendingApply = false
-            p.setStatus(Prefs.STATE_NONE, "표시 전용 (시스템 시간대 없음)")
-            p.appendLog(listOf("${Zones.label(o)}: 해당하는 시스템 시간대가 없어 표시만 함"))
-            WidgetUpdater.updateAll(app)
-            return Outcome(true, "선박 시간 ${Zones.label(o)} (시스템 시간대 없음 – 표시 전용)")
+    }
+
+    fun onWaitingApply(ctx: Context) {
+        if (WirelessAdb.autoAllowed(ctx)) {
+            WirelessAdb.watchWifi(ctx)
         }
-        p.setStatus(Prefs.STATE_PENDING, "적용 중…")
-        WidgetUpdater.updateAll(app)
-        val out = applySystemZone(app, o, target, budgetMs)
-        p.pendingApply = out.waiting
-        // 대기가 생기면 Wi-Fi 감시를 (다시) 건다 → Wi-Fi 가 돌아오는 순간 WifiAvailableReceiver 가 적용
-        if (out.waiting && WirelessAdb.autoAllowed(app)) WirelessAdb.watchWifi(app)
-        p.setStatus(
-            when {
-                out.ok -> Prefs.STATE_OK
-                out.waiting -> Prefs.STATE_WAITING
-                else -> Prefs.STATE_FAIL
-            },
-            out.message,
+    }
+
+    fun sysProp(key: String): String? = Hidden.sysProp(key)
+
+    fun setUseRoot(ctx: Context, value: Boolean) {
+        Prefs(ctx).useRoot = value
+        if (value) RootPriv.check()
+    }
+
+    fun adbConnect(ctx: Context): Map<String, Any?> {
+        AdbPriv.init(ctx)
+        val ok = AdbPriv.connect(10_000)
+        if (ok) Prefs(ctx).appendLog(WirelessAdb.onAdbReady(ctx))
+        return mapOf("adbConnectOk" to ok, "adbError" to AdbPriv.lastError)
+    }
+
+    fun adbDisconnect() {
+        AdbPriv.disconnect()
+    }
+
+    fun adbDiscoverPairingPort(ctx: Context): Int? {
+        AdbPriv.init(ctx)
+        return AdbPriv.discoverPairingPort(20_000)
+    }
+
+    fun adbPair(ctx: Context, port: Int, code: String): Map<String, Any?> {
+        AdbPriv.init(ctx)
+        val ok = AdbPriv.pair(port, code)
+        if (ok) Prefs(ctx).appendLog(WirelessAdb.onAdbReady(ctx))
+        return mapOf("adbPairOk" to ok, "adbError" to AdbPriv.lastError)
+    }
+
+    fun startNotificationPairing(
+        activity: Activity,
+        reqCode: Int,
+        onPending: () -> Unit,
+        onDone: (Map<String, Any?>) -> Unit,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            onPending()
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), reqCode)
+            return
+        }
+        onDone(launchPairing(activity))
+    }
+
+    fun onNotificationPermissionResult(activity: Activity, grantResults: IntArray): Map<String, Any?> {
+        return if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            launchPairing(activity)
+        } else {
+            mapOf("started" to false, "reason" to "notification_denied")
+        }
+    }
+
+    private fun launchPairing(activity: Activity): Map<String, Any?> {
+        return try {
+            PairingService.start(activity)
+            WirelessAdb.openSettings(activity)
+            mapOf("started" to true)
+        } catch (t: Throwable) {
+            mapOf("started" to false, "reason" to (t.message ?: t.javaClass.simpleName))
+        }
+    }
+
+    fun openWirelessDebugging(ctx: Context) {
+        WirelessAdb.openSettings(ctx)
+    }
+
+    fun setAdbNoWifi(ctx: Context, value: Boolean) {
+        val p = Prefs(ctx)
+        p.adbNoWifi = value
+        AdbPriv.init(ctx)
+        val note = if (value) {
+            if (AdbPriv.connected) AdbPriv.ensureTcpMode(10_000) else null
+        } else {
+            AdbPriv.disableTcpMode(10_000)
+        }
+        note?.let { p.appendLog(listOf("Wi-Fi 없이도 동작 ${if (value) "켬" else "끔"}: $it")) }
+    }
+
+    fun stateExtras(ctx: Context): Map<String, Any?> {
+        AdbPriv.init(ctx)
+        val dpm = ctx.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        return mapOf(
+            "rootVerified" to RootPriv.verified,
+            "adbSupported" to AdbPriv.supported(),
+            "adbConnected" to AdbPriv.connected,
+            "adbNeedsPairing" to AdbPriv.needsPairing,
+            "adbError" to AdbPriv.lastError,
+            "adbVia" to AdbPriv.via.takeIf { AdbPriv.connected },
+            "adbViaLoopback" to AdbPriv.viaLoopback,
+            "wifiConnected" to WirelessAdb.wifiConnected(ctx),
+            "deviceOwner" to dpm.isDeviceOwnerApp(ctx.packageName),
+            "secureSettings" to WirelessAdb.hasSecureSettings(ctx),
+            "adbWifiEnabled" to WirelessAdb.isEnabled(ctx),
         )
-        WidgetUpdater.updateAll(app)
-        out
     }
 
-    /** 현재 저장된 오프셋을 시스템에 다시 적용 */
-    fun reapply(ctx: Context, budgetMs: Long = 15000): Outcome = setOffset(ctx, Prefs(ctx).offsetMinutes, budgetMs)
-
-    private fun applySystemZone(ctx: Context, offset: Int, target: String, budgetMs: Long): Outcome {
+    fun applySystemZone(ctx: Context, offset: Int, target: String, budgetMs: Long): ShipTimeController.Outcome {
         val p = Prefs(ctx)
         val log = mutableListOf<String>()
         val dl = Deadline(budgetMs)
         val targetMs = offset * 60_000
 
-        fun finish(ok: Boolean, msg: String, waiting: Boolean = false): Outcome {
+        fun finish(ok: Boolean, msg: String, waiting: Boolean = false): ShipTimeController.Outcome {
             log += (if (ok) "✓ " else if (waiting) "… " else "✗ ") + msg
             p.appendLog(log)
-            return Outcome(ok, msg, waiting)
+            return ShipTimeController.Outcome(ok, msg, waiting)
         }
 
         Hidden.init()
@@ -92,7 +154,6 @@ object ShipTimeController {
             return finish(true, "이미 ${Zones.label(offset)} ($before)")
         }
 
-        // 0. Device Owner
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val dpm = ctx.getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
             if (dpm.isDeviceOwnerApp(ctx.packageName)) {
@@ -108,11 +169,9 @@ object ShipTimeController {
             }
         }
 
-        // 권한 주체 선택 (ADB 무선 디버깅 우선 — 루트 불필요)
         AdbPriv.init(ctx)
         val priv: Priv? = pickPriv(ctx, p, dl, log)
         if (priv == null) {
-            // 오프셋은 저장돼 있으니, 연결이 돌아오면 (Wi-Fi 연결 이벤트·연결 유지 작업) 자동으로 적용한다
             val why = when {
                 AdbPriv.needsPairing -> "페어링 필요"
                 !WirelessAdb.wifiConnected(ctx) -> "Wi-Fi 없음"
@@ -173,8 +232,6 @@ object ShipTimeController {
         if (AdbPriv.supported()) {
             if (AdbPriv.ensureConnected(dl.cap(5000))) {
                 log += "ADB 연결됨 (${AdbPriv.via ?: "?"})"
-                // 무선 디버깅으로 붙었고 아직 5555 준비 전이면 Wi-Fi 감시를 건다 → 즉시 발동해
-                // WifiAvailableReceiver 가 (위젯 시간 예산과 별개로) Wi-Fi 없이도 동작을 준비한다
                 if (p.adbNoWifi && !AdbPriv.tcpModeReady && WirelessAdb.autoAllowed(ctx)) {
                     WirelessAdb.watchWifi(ctx)
                 }
@@ -203,7 +260,6 @@ object ShipTimeController {
             log += "자동 시간대: 이미 꺼짐"
             return
         }
-        // adb 로 WRITE_SECURE_SETTINGS 를 grant 해 둔 경우
         try {
             Settings.Global.putInt(cr, Settings.Global.AUTO_TIME_ZONE, 0)
             log += "자동 시간대 끔 (앱 권한)"

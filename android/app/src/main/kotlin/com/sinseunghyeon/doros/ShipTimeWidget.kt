@@ -2,7 +2,6 @@ package com.sinseunghyeon.doros
 
 import android.app.AlarmManager
 import android.app.PendingIntent
-import android.app.admin.DeviceAdminReceiver
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -16,10 +15,7 @@ open class ShipTimeWidget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, mgr: AppWidgetManager, ids: IntArray) {
         WidgetUpdater.updateAll(ctx)
         // 앱 업데이트 후에도 불리므로, 풀린 Wi-Fi 감시·연결 유지 작업을 다시 등록한다
-        if (WirelessAdb.autoAllowed(ctx)) {
-            WirelessAdb.watchWifi(ctx)
-            AdbKeepAliveJob.schedule(ctx)
-        }
+        FlavorBridge.onWidgetUpdate(ctx)
     }
 
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -151,5 +147,4 @@ object WidgetUpdater {
 /** 큰 고양이 위젯 — 동작은 작은 위젯과 동일, 레이아웃만 다르다. */
 class ShipTimeWidgetLarge : ShipTimeWidget()
 
-/** adb shell dpm set-device-owner com.sinseunghyeon.doros/.ShipAdminReceiver 로 등록 시 사용 (선택) */
-class ShipAdminReceiver : DeviceAdminReceiver()
+

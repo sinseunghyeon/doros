@@ -6,7 +6,7 @@
 #   tool/emulator_test.sh 28 31 34 36    # 원하는 API 레벨 지정
 #
 # 환경변수
-#   SKIP_BUILD=1      APK 빌드 생략 (이미 build/app/outputs/flutter-apk/app-debug.apk 가 있을 때)
+#   SKIP_BUILD=1      APK 빌드 생략 (이미 build/app/outputs/flutter-apk/app-crew-debug.apk 가 있을 때)
 #   KEEP_EMULATOR=1   테스트 후 에뮬레이터를 끄지 않음 (위젯을 직접 눌러보고 싶을 때)
 #   WIPE=1            AVD 데이터 초기화 후 부팅
 #   USE_SERIAL=emulator-5554   이미 켜져 있는 에뮬레이터/기기에서 바로 테스트 (이미지·AVD 단계 생략)
@@ -30,10 +30,10 @@ set -uo pipefail
 APIS=("$@")
 [ ${#APIS[@]} -eq 0 ] && APIS=(33 35)
 
-PKG=com.sinseunghyeon.doros
+PKG=com.sinseunghyeon.doros.crew
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build/emulator-test"
-APK="$ROOT/build/app/outputs/flutter-apk/app-debug.apk"
+APK="$ROOT/build/app/outputs/flutter-apk/app-crew-debug.apk"
 mkdir -p "$OUT"
 
 # ── 색/출력 ──────────────────────────────────────────────────────────────────
@@ -168,7 +168,7 @@ if [ "${SKIP_BUILD:-0}" != 1 ]; then
     if [ ! -f android/gradlew ] || [ ! -f android/local.properties ]; then
       flutter create --platforms=android --org com.sinseunghyeon . >/dev/null || exit 1
     fi
-    flutter pub get >/dev/null && flutter build apk --debug
+    flutter pub get >/dev/null && flutter build apk --flavor crew --debug
   ) || die "빌드 실패"
 fi
 [ -f "$APK" ] || die "APK 없음: $APK"
