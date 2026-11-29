@@ -96,7 +96,7 @@ object WirelessAdb {
             cm.registerNetworkCallback(req, pi)
         } catch (t: Throwable) {
             android.util.Log.w("ShipTime", "Wi-Fi 감시 등록 실패", t)
-            ErrorReport.failure("Wi-Fi 감시 등록 실패", t)
+            DorosPlatformHooks.reportFailure("Wi-Fi 감시 등록 실패", t)
         }
     }
 
@@ -182,7 +182,7 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         // 재부팅으로 사라진 디데이 자정 갱신 알람을 다시 건다
-        WidgetUpdater.updateAll(ctx)
+        DorosPlatformHooks.updateWidgets(ctx)
         if (!WirelessAdb.autoAllowed(ctx)) return
         WirelessAdb.watchWifi(ctx)
         AdbKeepAliveJob.schedule(ctx)
@@ -221,10 +221,10 @@ class WifiAvailableReceiver : BroadcastReceiver() {
                 val r = WirelessAdb.reconnectAndSync(app, if (isNew) "Wi-Fi 연결됨" else "Wi-Fi 정기 점검", attempts = 2)
                 // 같은 Wi-Fi 의 정기 점검은 무언가 바뀌었을 때만 기록 (30분마다 로그가 쌓이지 않게)
                 if (isNew || r.changed) Prefs(app).appendLog(r.log)
-                WidgetUpdater.updateAll(app)
+                DorosPlatformHooks.updateWidgets(app)
             } catch (t: Throwable) {
                 android.util.Log.w("ShipTime", "Wi-Fi 재연결 예외", t)
-                ErrorReport.failure("Wi-Fi 재연결 예외", t)
+                DorosPlatformHooks.reportFailure("Wi-Fi 재연결 예외", t)
             } finally {
                 running.set(false)
                 scheduleRewatch(app)
@@ -266,7 +266,7 @@ class AdbKeepAliveJob : JobService() {
             val r = WirelessAdb.reconnectAndSync(app, "연결 유지 점검", attempts = 2)
             // 성공은 조용히, 실패나 변화만 기록 (로그가 하루 두 줄씩 쌓이지 않게)
             if (!r.ok || r.changed) Prefs(app).appendLog(r.log)
-            WidgetUpdater.updateAll(app)
+            DorosPlatformHooks.updateWidgets(app)
             jobFinished(params, false)
         }
         return true

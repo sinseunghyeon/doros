@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  doros_platform:
+    path: packages/doros_platform
 
 dev_dependencies:
   flutter_test:

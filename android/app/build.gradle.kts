@@ -36,6 +36,17 @@ android {
         manifestPlaceholders["sentryAutoInit"] = if (sentryDsn.isEmpty()) "false" else "true"
     }
 
+    flavorDimensions += "dist"
+    productFlavors {
+        create("crew") {
+            dimension = "dist"
+            applicationIdSuffix = ".crew"
+        }
+        create("store") {
+            dimension = "dist"
+        }
+    }
+
     buildTypes {
         release {
             // 친구 배포용: 디버그 키로 서명 (Play 스토어에 올릴 거면 별도 keystore로 교체)
@@ -53,12 +64,6 @@ kotlin {
 }
 
 dependencies {
-    // 앱 내 무선 디버깅(ADB) — 셸 권한으로 시간대 변경
-    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
-    implementation("com.github.MuntashirAkon:sun-security-android:1.1")
-    implementation("org.conscrypt:conscrypt-android:2.5.3")
-    // 숨김 API(IAlarmManager 트랜잭션 코드, SystemProperties) 리플렉션 허용
-    implementation("org.lsposed.hiddenapibypass:hiddenapibypass:4.3")
     // 진단 로그·미처리 예외. 위젯 프로세스에서도 초기화되도록 네이티브 SDK.
     implementation("io.sentry:sentry-android:8.65.0")
     testImplementation("junit:junit:4.13.2")
