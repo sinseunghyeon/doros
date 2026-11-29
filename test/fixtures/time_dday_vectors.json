@@ -1,0 +1,88 @@
+{
+  "zones_clamp": [
+    { "input": -900, "expected": -720 },
+    { "input": -720, "expected": -720 },
+    { "input": -570, "expected": -570 },
+    { "input": -46, "expected": -60 },
+    { "input": -45, "expected": -30 },
+    { "input": -16, "expected": -30 },
+    { "input": -15, "expected": 0 },
+    { "input": 0, "expected": 0 },
+    { "input": 14, "expected": 0 },
+    { "input": 15, "expected": 30 },
+    { "input": 16, "expected": 30 },
+    { "input": 44, "expected": 30 },
+    { "input": 45, "expected": 60 },
+    { "input": 330, "expected": 330 },
+    { "input": 540, "expected": 540 },
+    { "input": 840, "expected": 840 },
+    { "input": 1000, "expected": 840 }
+  ],
+  "zones_label": [
+    { "input": -720, "expected": "UTC-12" },
+    { "input": -570, "expected": "UTC-9:30" },
+    { "input": -300, "expected": "UTC-5" },
+    { "input": -30, "expected": "UTC-0:30" },
+    { "input": 0, "expected": "UTC+0" },
+    { "input": 30, "expected": "UTC+0:30" },
+    { "input": 330, "expected": "UTC+5:30" },
+    { "input": 540, "expected": "UTC+9" },
+    { "input": 840, "expected": "UTC+14" }
+  ],
+  "zones_zoneId": [
+    { "input": -720, "expected": "Etc/GMT+12" },
+    { "input": -570, "expected": "Pacific/Marquesas" },
+    { "input": -300, "expected": "Etc/GMT+5" },
+    { "input": -210, "expected": null },
+    { "input": -30, "expected": null },
+    { "input": 0, "expected": "Etc/GMT" },
+    { "input": 30, "expected": null },
+    { "input": 90, "expected": null },
+    { "input": 210, "expected": "Asia/Tehran" },
+    { "input": 270, "expected": "Asia/Kabul" },
+    { "input": 330, "expected": "Asia/Kolkata" },
+    { "input": 390, "expected": "Asia/Yangon" },
+    { "input": 540, "expected": "Etc/GMT-9" },
+    { "input": 570, "expected": "Australia/Darwin" },
+    { "input": 750, "expected": null },
+    { "input": 840, "expected": "Etc/GMT-14" }
+  ],
+  "zones_displayZoneId": [
+    { "input": -300, "expected": "Etc/GMT+5" },
+    { "input": -210, "expected": "GMT-03:30" },
+    { "input": -30, "expected": "GMT-00:30" },
+    { "input": 0, "expected": "Etc/GMT" },
+    { "input": 30, "expected": "GMT+00:30" },
+    { "input": 90, "expected": "GMT+01:30" },
+    { "input": 330, "expected": "Asia/Kolkata" },
+    { "input": 540, "expected": "Etc/GMT-9" }
+  ],
+  "dday_daysLeft": [
+    { "date": "2026-11-30", "offsetMin": 0, "nowMs": 1795968000000, "expected": 1 },
+    { "date": "2026-11-30", "offsetMin": 540, "nowMs": 1795968000000, "expected": 0 },
+    { "date": "2026-11-28", "offsetMin": -480, "nowMs": 1795968000000, "expected": -1 },
+    { "date": "2026-11-30", "offsetMin": -480, "nowMs": 1796025599000, "expected": 1 },
+    { "date": "2026-11-30", "offsetMin": -480, "nowMs": 1796025600000, "expected": 0 },
+    { "date": " 2026-11-30 ", "offsetMin": 540, "nowMs": 1795968000000, "expected": 0 },
+    { "date": "2024-02-29", "offsetMin": 0, "nowMs": 1709121600000, "expected": 1 },
+    { "date": "2025-02-29", "offsetMin": 0, "nowMs": 1795968000000, "expected": null },
+    { "date": "2026-13-01", "offsetMin": 0, "nowMs": 1795968000000, "expected": null },
+    { "date": "2026-04-31", "offsetMin": 0, "nowMs": 1795968000000, "expected": null },
+    { "date": "2026/11/30", "offsetMin": 0, "nowMs": 1795968000000, "expected": null },
+    { "date": "", "offsetMin": 0, "nowMs": 1795968000000, "expected": null }
+  ],
+  "dday_label": [
+    { "days": 0, "expected": "D-Day" },
+    { "days": 1, "expected": "D-1" },
+    { "days": 12, "expected": "D-12" },
+    { "days": -1, "expected": "D+1" },
+    { "days": -3, "expected": "D+3" }
+  ],
+  "dday_nextMidnightMs": [
+    { "offsetMin": 0, "nowMs": 1795910400000, "expected": 1795996800000 },
+    { "offsetMin": 540, "nowMs": 1795964400000, "expected": 1796050800000 },
+    { "offsetMin": 540, "nowMs": 1795968000000, "expected": 1796050800000 },
+    { "offsetMin": -480, "nowMs": 1795968000000, "expected": 1796025600000 },
+    { "offsetMin": 330, "nowMs": 1795968000000, "expected": 1795977000000 }
+  ]
+}
