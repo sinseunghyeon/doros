@@ -7,8 +7,12 @@ import android.util.Log
 import kotlin.concurrent.thread
 
 /**
- * debug 빌드 전용. 위젯 버튼과 똑같은 경로(ShipTimeController, 8초 예산)로 명령을 실행하고
- * 결과를 logcat 한 줄로 남긴다. tool/emulator_test.sh 가 이 줄을 파싱한다.
+ * crew debug 빌드 전용 (store·release APK 에는 없음). tool/emulator_test.sh 의 헤드리스 시나리오 훅.
+ * 명령을 crew 네이티브 적용 경로(ShipTimeController → FlavorBridge.applySystemZone, 8초 예산 —
+ * Dart 의 CrewControlApi.apply(zoneId) 와 같은 적용 코드)로 실행하고 결과를 logcat 한 줄로 남긴다.
+ * 오프셋 계산은 앱에서는 Dart 가 하지만, 여기서는 시나리오를 adb 브로드캐스트만으로 빠르게 돌리려고
+ * Kotlin Zones(공통 벡터로 Dart 와 같은 결과를 검증)를 쓴다. Dart 쪽 위젯 경로는 integration_test/ 가 검증한다.
+ * (M6: integration_test 로 완전히 옮기지 않은 이유는 README "에뮬레이터 테스트" 참고)
  *
  * cmd: plus | minus | plus30 | minus30 | set(--ei offset N 시간, 또는 --ei offset_min N 분)
  *      | reapply | sync_on | sync_off | state

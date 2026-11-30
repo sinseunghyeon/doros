@@ -141,7 +141,7 @@ final class ControlStatus {
       );
 }
 
-/// "Wi-Fi 없이도 동작"(TCP 5555) 기본값. M5 보안 수정으로 끔 (Kotlin `Prefs.DEFAULT_ADB_NO_WIFI` 와 같다).
+/// "Wi-Fi 없이도 동작"(TCP 5555) 기본값. M5 보안 수정으로 끔 (crew Kotlin `DEFAULT_ADB_NO_WIFI`, CrewPrefs.kt 와 같다).
 /// 켜면 adbd 가 5555 에서 대기해 같은 Wi-Fi 의 다른 기기도 ADB 접속을 시도할 수 있어,
 /// 설정 화면은 켜기 전에 경고 다이얼로그를 보여 준다.
 const bool kDefaultNoWifiMode = false;

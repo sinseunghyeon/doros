@@ -10,6 +10,10 @@ import android.os.Build
 import android.provider.Settings
 import io.flutter.plugin.common.BinaryMessenger
 
+/**
+ * crew flavor 네이티브: 자기 기기 ADB(무선 디버깅·페어링·TCP 5555), 루트(su), Device Owner 로
+ * 시스템 시간대를 바꾼다. 공용 코드(플러그인·위젯)는 이 객체의 훅만 부르고, 나머지는 crew 내부에서만 쓴다.
+ */
 object FlavorBridge {
     const val isCrew: Boolean = true
     const val flavorName: String = "crew"
@@ -50,6 +54,9 @@ object FlavorBridge {
             WirelessAdb.watchWifi(ctx)
         }
     }
+
+    fun onSettingsMirrored(ctx: Context, offsetMin: Int, sync: Boolean) =
+        ShipTimeController.onSettingsMirrored(ctx, offsetMin, sync)
 
     fun sysProp(key: String): String? = Hidden.sysProp(key)
 

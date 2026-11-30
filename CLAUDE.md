@@ -1,30 +1,62 @@
-# doros (앱 이름: 도로스, 구 ship_time/Helm)
-선박 시간 위젯 Android 앱. 위젯 ±1h로 시스템 시간대를 `Etc/GMT±N`으로 바꾼다 (무선 디버깅 ADB 경유).
-구조·동작 설명은 README.md가 기준이다.
+# 도로스 (Doros) — 저장소 `sinseunghyeon/doros`
+선박 시간 위젯 앱 (Flutter, Android 우선 · iOS 진행 중). 위젯 ±1h/±30m 로 선박 시간(UTC 오프셋)을 바꾸고,
+crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사용자용 설명은 README.md 가 기준이다.
+
+## 빌드 종류 (Android flavor)
+| flavor | applicationId | 기기 시간대 변경 | 네이티브 |
+|---|---|---|---|
+| `crew` (지인용) | `com.sinseunghyeon.doros.crew` | O (자기 기기 ADB / 루트 / Device Owner) | ADB·페어링·Wi-Fi 재연결·루트·Device Owner |
+| `store` (스토어판) | `com.sinseunghyeon.doros` | X (설정 안내만) | 위젯·시간대 이벤트만. ADB·`WRITE_SECURE_SETTINGS`·Sentry 0건 |
 
 ## 구조 원칙
-- 핵심 로직은 Kotlin(`android/app/src/main/kotlin/com/sinseunghyeon/doros/`)에 있다. 위젯은 앱이 꺼져 있어도 동작해야 하기 때문.
-- Flutter(`lib/`)는 UI만 담당하고 MethodChannel `shiptime/native`로 Kotlin을 호출한다. 로직을 Dart로 옮기지 않는다.
+- **Dart 가 앱의 주인이다.** 도메인(오프셋·zoneId·30분 표·디데이·적용 판단 `planApply`), 설정(`SettingsRepository`, `shared_preferences`),
+  위젯 스냅샷(`WidgetSnapshot` → `home_widget`), 진단 로그(`DiagnosticLogRepository`), 적용 순서(`ShipTimeService`)를 모두 Dart 에서 한다.
+- **MVVM + Riverpod.** 화면당 ViewModel(`Notifier`) 하나, View 는 상태만 그린다. 플랫폼은 `DevicePlatform` 인터페이스
+  (`CrewDevicePlatform` / `GuideDevicePlatform` / `FakeDevicePlatform`)를 Provider override 로 갈아 끼운다.
+- **폴링 금지.** 기기 시간대·crew 연결 상태·Wi-Fi(`connectivity_plus`)·설정은 스트림으로 받는다 (5초 폴링은 M5 에서 없앰).
+- **네이티브는 얇게.** 계약은 Pigeon 한 곳(`pigeons/doros_platform.dart` → `lib/platform/pigeon/*.g.dart`, `packages/doros_platform/**/DorosPlatformPigeon.g.*`).
+  생성물은 손대지 말고 `dart run pigeon --input pigeons/doros_platform.dart` 로 다시 만든다.
+  - 공용(crew·store): 위젯 렌더러(`android/app/.../ShipTimeWidget.kt`, 스냅샷을 RemoteViews 로 옮기기만), 시간대 이벤트(`DeviceEvents`),
+    `HostDeviceApi`, 기존 `ship_time` prefs 이전·미러(`ShipBridgeApi`), 네이티브 진단 버퍼
+  - crew 소스셋(`packages/doros_platform/android/src/crew/`): `CrewControlApi`, `ShipTimeController`(apply·재연결 적용), `AdbPriv`·`ShipAdbManager`,
+    `WirelessAdb`(Boot/Wi-Fi/KeepAlive), `PairingService`, `Priv`/`RootPriv`(루트), `ShipAdminReceiver`+`res/xml/device_admin.xml`(Device Owner), `CrewPrefs`
+  - store 소스셋: `FlavorBridge` 빈 훅뿐
+  - 루트·Device Owner 경로는 승현 님 결정으로 **유지**한다 (삭제 금지).
+- 위젯 ± 버튼: `HomeWidgetBackgroundIntent`(`doros://widget/adjust?delta=±60/±30`) → Dart `dorosWidgetBackgroundCallback` → `ShipTimeService`.
+  Kotlin 은 계산하지 않는다 (Dart 콜백이 아직 없으면 버튼이 앱을 연다).
+- 시간 계산을 바꾸면 Dart·Kotlin 공통 벡터(`test/fixtures/time_dday_vectors.json`)를 같이 고치고 양쪽 테스트를 돌린다.
+
+## 오류 보고·보안
+- 크래시 보고는 `firebase_crashlytics`(`lib/core/crash/crash_reporter.dart`). Sentry·DSN 은 M5 에서 제거했다 — 다시 넣지 않는다.
+  `google-services.json` 이 없으면 Crashlytics 는 조용히 꺼진다. 크래시·치명 오류만, 브레드크럼에 시간대·위치·상태를 넣지 않는다.
+- 진단 로그는 기기에만 저장하고 6자리 코드·토큰을 가린다 (`redactSensitive`, Kotlin `Prefs.redactLine`).
+- ADB 보안 기본값: "Wi-Fi 없이도 동작"(TCP 5555, `adbNoWifi`) **기본 끔**, 켤 때 경고 다이얼로그. ADB 키·`ship_time` prefs 는 백업 제외
+  (`backup_rules.xml`, `data_extraction_rules.xml`). 연결 해제 때 `pm revoke … WRITE_SECURE_SETTINGS` 선택 가능.
+- store APK 에 crew 코드가 섞이면 안 된다 → `tool/check_store_apk.sh` 가 매니페스트·DEX 를 검사한다.
 
 ## 검증 명령
-- Dart: `flutter analyze`, `flutter test`
-- Kotlin 포함 빌드: `flutter build apk --debug` (release는 R8 축소가 있으니 `--release`도 확인)
-- 시간대 변경 시나리오: `SKIP_CONNECT=1 tool/emulator_test.sh` (google_apis 에뮬레이터, API 33·35)
-- iOS(Swift): `flutter build ios --debug --no-codesign`, 포맷은 `xcrun swift-format` (Xcode 포함, swiftlint 없음)
-- `android/gradlew`를 직접 쓸 때는 `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`
+- Dart: `flutter analyze` (0건), `flutter test`
+- Kotlin 단위 테스트: `cd android && ./gradlew testCrewDebugUnitTest testStoreDebugUnitTest`
+- 빌드: `flutter build apk --debug --flavor crew`, `flutter build apk --debug --flavor store` (release 는 R8 이 있으니 `--release` 도 확인)
+- store 검사: `bash tool/check_store_apk.sh` (PASS 여야 함)
+- 실제 시스템 시간대 시나리오: `SKIP_CONNECT=1 tool/emulator_test.sh` (google_apis 에뮬레이터 API 33·35, crewDebug `DebugCommandReceiver` 사용, 24개)
+  - `RUN_INTEGRATION=1` 을 붙이면 `integration_test/`(위젯 ± Dart 경로·플랫폼 채널)도 같은 기기에서 돈다
+  - 단독 실행: `flutter test integration_test --flavor crew -d <serial>`
+- iOS(Swift): `flutter build ios --debug --no-codesign`, 포맷은 `xcrun swift-format`
+- `android/gradlew` 를 직접 쓸 때(Mac): `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`
 
 ## 알려진 함정
-- libadb `getHostIpAddress()`는 에뮬레이터에서 호스트 PC(10.0.2.2)를 준다 → 같은 기기 adbd는 `127.0.0.1` 우선.
-- libadb 스트림은 정상 종료 때도 `IOException("Stream closed.")`를 던질 수 있다 → EOF로 취급.
-- `logcat -s TAG:I TAG:E`처럼 같은 태그를 두 번 쓰면 마지막 레벨만 적용된다.
-- Android 14+는 캐시된 앱으로 가는 브로드캐스트를 지연시킨다 → debug 훅은 `-f 268435488`(FOREGROUND) 사용.
-- API 30 에뮬레이터는 adbd가 TCP를 열지 않아 앱 ADB 연결을 자동화할 수 없다.
-- iOS 최소 버전은 15.0이다 (Flutter 템플릿 기본 13.0은 Xcode 27에서 빌드되지 않음).
-- `flutter build ios --simulator`는 Flutter 3.38 + Xcode 27에서 실패한다 (`lipo -verify_arch`에 아키텍처를 여러 개 넘김).
-  시뮬레이터는 `flutter run -d <시뮬레이터>`로 실행한다 (한 아키텍처만 빌드해서 통과).
-- iOS에는 아직 네이티브 구현(MethodChannel `shiptime/native`)이 없어 앱이 로딩 화면에서 멈춘다.
+- libadb `getHostIpAddress()` 는 에뮬레이터에서 호스트 PC(10.0.2.2)를 준다 → 같은 기기 adbd 는 `127.0.0.1` 우선.
+- libadb 스트림은 정상 종료 때도 `IOException("Stream closed.")` 를 던질 수 있다 → EOF 로 취급.
+- `logcat -s TAG:I TAG:E` 처럼 같은 태그를 두 번 쓰면 마지막 레벨만 적용된다.
+- Android 14+ 는 캐시된 앱으로 가는 브로드캐스트를 지연시킨다 → debug 훅은 `-f 268435488`(FOREGROUND) 사용.
+- API 30 에뮬레이터는 adbd 가 TCP 를 열지 않아 앱 ADB 연결을 자동화할 수 없다.
+- 위젯 백그라운드 isolate 는 앱과 다른 isolate 다 → 설정은 `reload()` 후 쓰고, 앱 복귀 때 다시 읽는다.
+- 플러그인 Kotlin 은 crew/store 소스셋이 나뉜다. 공용 코드(`main`)에서 crew 클래스를 부르면 store 빌드가 깨진다 → `FlavorBridge` 훅을 거친다.
+- `flutter build ios --simulator` 는 Flutter 3.38 + Xcode 27 에서 실패한다 → 시뮬레이터는 `flutter run -d <시뮬레이터>`.
 
 ## 규칙
-- 커밋: 한국어 제목 한 줄 + 빈 줄 + 변경 요약 bullet. 브랜치는 `main`.
-- push: 원격은 SSH 별칭 `github-sinseunghyeon`(sinseunghyeon 계정). 이 Mac의 기본 SSH 키는 다른 계정이다.
-- 사용자에게 보이는 문구를 바꾸면 README.md와 앱 안내(`lib/pages/settings_page.dart`)를 함께 맞춘다.
+- 커밋: 한국어 제목 한 줄 + 빈 줄 + 변경 요약 bullet. 작업은 브랜치 → PR → `main`.
+- push: 원격은 SSH 별칭 `github-sinseunghyeon`(sinseunghyeon 계정). 이 Mac 의 기본 SSH 키는 다른 계정이다.
+- `android/local.properties`(SDK 경로 등)와 `google-services.json` 은 커밋하지 않는다.
+- 사용자에게 보이는 문구를 바꾸면 README.md 와 앱 안내(`lib/pages/settings_page.dart`)를 함께 맞춘다.
