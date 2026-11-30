@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!--
+      store 는 부팅 수신이 없다 (check_store_apk.sh).
+      home_widget → glance → WorkManager 가 병합하는 권한을 store 에서만 뺀다.
+      crew 는 BootReceiver 때문에 이 권한이 필요하므로 main 이 아닌 store 소스셋에 둔다.
+    -->
+    <uses-permission
+        android:name="android.permission.RECEIVE_BOOT_COMPLETED"
+        tools:node="remove" />
+</manifest>

@@ -12,6 +12,8 @@ dependencies:
   doros_platform:
     path: packages/doros_platform
   flutter_riverpod: ^2.6.1
+  shared_preferences: ^2.3.3
+  home_widget: ^0.7.0
 
 dev_dependencies:
   flutter_test:

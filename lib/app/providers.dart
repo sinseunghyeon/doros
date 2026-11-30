@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/settings_repository.dart';
+import '../features/watch/application/ship_time_service.dart';
 import '../platform/device_platform.dart';
 import '../platform/ship_bridge.dart';
+import '../platform/widget_bridge.dart';
 import 'ship_state.dart';
 
 export 'ship_state.dart';
@@ -16,8 +19,34 @@ final capabilitiesProvider = Provider<PlatformCapabilities>(
   (ref) => ref.watch(devicePlatformProvider).capabilities,
 );
 
-/// M3 이행용 선박 시간 브리지 (M4 에서 Repository 로 대체)
+/// 선박 시간 설정 (원본, M4). `main.dart` 에서 이전(migration)을 마친
+/// SharedPreferences 구현으로, 테스트에서 InMemory 로 override 한다.
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => throw UnimplementedError(
+      'settingsRepositoryProvider 는 main.dart(ProviderScope) 에서 override 해야 합니다'),
+);
+
+/// 홈 화면 위젯 스냅샷 쓰기. Android 는 main.dart 가 HomeWidgetBridge 로 override 한다.
+final widgetBridgeProvider =
+    Provider<WidgetBridge>((ref) => const NoopWidgetBridge());
+
+/// 잔여 이행용 네이티브 브리지 (기존 prefs 미러·기기 정보·로그). M5/M6 에서 제거
 final shipBridgeProvider = Provider<ShipBridge>((ref) => PigeonShipBridge());
+
+/// 현재 시각 (epoch ms). 테스트에서 고정한다
+final nowMsProvider = Provider<int Function()>(
+    (ref) => () => DateTime.now().millisecondsSinceEpoch);
+
+/// 선박 시간 변경의 단일 진입점 (Riverpod 밖 클래스 — 위젯 콜백과 공유)
+final shipTimeServiceProvider = Provider<ShipTimeService>(
+  (ref) => ShipTimeService(
+    settings: ref.watch(settingsRepositoryProvider),
+    widgets: ref.watch(widgetBridgeProvider),
+    platform: ref.watch(devicePlatformProvider),
+    bridge: ref.watch(shipBridgeProvider),
+    nowMs: ref.watch(nowMsProvider),
+  ),
+);
 
 /// 앱 전역 선박 시간 상태 (스냅샷·연결 상태·로그·busy)
 final shipStateProvider = NotifierProvider<ShipControllerNotifier, ShipUiState>(

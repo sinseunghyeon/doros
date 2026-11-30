@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 
 /**
  * 도로스 로컬 플러그인. Pigeon API 를 등록한다.
- * - HostDeviceApi, ShipBridgeApi: 모든 flavor
+ * - HostDeviceApi, ShipBridgeApi(M4 잔여 이행용: 이전·미러·기기 정보·로그): 모든 flavor
  * - CrewControlApi: FlavorBridge.registerCrewApi 가 맡는다 (crew 만 등록, store 는 아무것도 안 함)
  */
 class DorosPlatformPlugin :

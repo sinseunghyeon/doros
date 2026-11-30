@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import '../core/ship/ship_snapshot.dart';
-import '../core/time/dday.dart' as dday;
 import '../core/time/zones.dart';
+import '../data/settings_repository.dart';
+import '../features/watch/domain/ship_settings.dart';
 import 'device_platform.dart';
 import 'ship_bridge.dart';
 
@@ -30,16 +30,28 @@ class FakeDevicePlatform implements DevicePlatform {
       autoTimeZone: 1,
     ),
     FakeDeviceTzControl? control,
-  }) =>
-      FakeDevicePlatform(
-        capabilities: const PlatformCapabilities(
-          deviceTzControl: true,
-          platform: 'android',
-          flavor: 'crew',
-        ),
-        deviceTz: deviceTz,
-        control: control ?? FakeDeviceTzControl(),
-      );
+  }) {
+    final c = control ?? FakeDeviceTzControl();
+    late final FakeDevicePlatform p;
+    p = FakeDevicePlatform(
+      capabilities: const PlatformCapabilities(
+        deviceTzControl: true,
+        platform: 'android',
+        flavor: 'crew',
+      ),
+      deviceTz: deviceTz,
+      control: c,
+    );
+    // 연결된 가짜 제어가 적용에 성공하면 기기 시간대도 바뀐 것처럼 만든다
+    c.onApplied ??= (zoneId) {
+      final o = IanaTimeZone(zoneId).fixedOffset;
+      if (o != null) {
+        p.setDeviceTz(
+            DeviceTz(zoneId: zoneId, offsetMinutes: o, autoTimeZone: 0));
+      }
+    };
+    return p;
+  }
 
   @override
   final PlatformCapabilities capabilities;
@@ -84,6 +96,12 @@ class FakeDeviceTzControl implements DeviceTzControl {
   int? pairingPort;
   final List<String> calls = [];
   final List<String> nativeLog = [];
+
+  /// 적용에 성공했을 때 (FakeDevicePlatform.crew 가 기기 시간대를 바꾼다)
+  void Function(String zoneId)? onApplied;
+
+  /// 다음 apply 에서 던질 예외 (한 번만)
+  Object? failNextApply;
   final _status = StreamController<ControlStatus>.broadcast();
 
   ControlStatus get current => _current;
@@ -104,7 +122,13 @@ class FakeDeviceTzControl implements DeviceTzControl {
   Future<ApplyResult> apply(String zoneId,
       {Duration budget = const Duration(seconds: 15)}) async {
     calls.add('apply:$zoneId');
+    final e = failNextApply;
+    if (e != null) {
+      failNextApply = null;
+      throw e;
+    }
     final ok = _current.connected;
+    if (ok) onApplied?.call(zoneId);
     return ApplyResult(
       ok: ok,
       waiting: !ok,
@@ -165,157 +189,64 @@ class FakeDeviceTzControl implements DeviceTzControl {
   Future<List<String>> drainNativeLog() async => List.of(nativeLog);
 }
 
-/// 테스트용 [ShipBridge]. 표시 전용(store)처럼 동작한다.
+/// 테스트용 [ShipBridge] (M4 잔여 이행용 브리지). 호출을 [calls] 에 기록한다.
 class FakeShipBridge implements ShipBridge {
   FakeShipBridge({
-    ShipSnapshot? initial,
     this.logText = '',
-    int Function()? nowMs,
-  })  : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch),
-        _s = initial ??
-            ShipSnapshot(
-              offsetMinutes: 540,
-              label: offsetLabel(540),
-              zoneId: systemZoneId(540),
-              systemZone: 'Asia/Seoul',
-              systemOffsetMinutes: 540,
-            );
+    this.legacy,
+    this.info = const DeviceInfo(
+      sdk: 34,
+      release: '14',
+      device: 'Google Pixel 8',
+    ),
+  });
 
-  ShipSnapshot _s;
   String logText;
-  final int Function() _nowMs;
+
+  /// [readLegacy] 가 돌려줄 기존 네이티브 값 (null 이면 이전할 값 없음)
+  LegacySettings? legacy;
+
+  /// 다음 [readLegacy] 에서 던질 예외 (한 번만)
+  Object? failLegacy;
+
+  DeviceInfo info;
   final List<String> calls = [];
   final List<String> reportedErrors = [];
+  final List<ShipSettings> mirrored = [];
+  final List<String> appended = [];
 
-  /// 다음 호출에서 던질 예외 (한 번만)
-  Object? failNext;
-
-  ShipSnapshot get current => _s;
-
-  void _maybeFail() {
-    final e = failNext;
+  @override
+  Future<LegacySettings?> readLegacy() async {
+    calls.add('readLegacy');
+    final e = failLegacy;
     if (e != null) {
-      failNext = null;
+      failLegacy = null;
       throw e;
     }
-  }
-
-  ShipSnapshot _withOffset(int minutes, {bool result = true}) {
-    final o = clampOffset(minutes);
-    final id = systemZoneId(o);
-    final label = offsetLabel(o);
-    final date = _s.ddayDate;
-    final days = date == null ? null : dday.daysLeft(date, o, nowMs: _nowMs());
-    final prev = _s;
-    // copyWith 는 null 로 지울 수 없어 오프셋 관련 값은 새로 만든다
-    _s = ShipSnapshot(
-      offsetMinutes: o,
-      label: label,
-      zoneId: id,
-      systemSupported: id != null,
-      ddayTitle: prev.ddayTitle,
-      ddayDate: date,
-      ddayDays: days,
-      ddayLabel: days == null ? null : dday.ddayLabel(days),
-      widgetOpacity: prev.widgetOpacity,
-      sync: prev.sync,
-      useRoot: prev.useRoot,
-      rootVerified: prev.rootVerified,
-      status: prev.status,
-      statusText: prev.statusText,
-      systemZone: prev.systemZone,
-      systemOffsetMinutes: prev.systemOffsetMinutes,
-      autoTimeZone: prev.autoTimeZone,
-      pendingApply: prev.pendingApply,
-      sentryEnabled: prev.sentryEnabled,
-      sdk: prev.sdk,
-      release: prev.release,
-      device: prev.device,
-      lastOk: result ? true : null,
-      lastMessage: result ? '선박 시간 $label (표시 전용)' : null,
-    );
-    return _s;
-  }
-
-  ShipSnapshot _plain() => _s = _s.copyWith(clearLast: true);
-
-  @override
-  Future<ShipSnapshot> snapshot() async {
-    _maybeFail();
-    calls.add('snapshot');
-    return _plain();
+    return legacy;
   }
 
   @override
-  Future<ShipSnapshot> adjust(int deltaMinutes) async {
-    _maybeFail();
-    calls.add('adjust:$deltaMinutes');
-    return _withOffset(_s.offsetMinutes + deltaMinutes);
+  Future<void> mirrorLegacy(ShipSettings settings) async {
+    calls.add('mirror');
+    mirrored.add(settings);
   }
 
   @override
-  Future<ShipSnapshot> setOffset(int offsetMinutes) async {
-    _maybeFail();
-    calls.add('setOffset:$offsetMinutes');
-    return _withOffset(offsetMinutes);
-  }
+  Future<DeviceInfo> deviceInfo() async => info;
 
   @override
-  Future<ShipSnapshot> reapply() async {
-    _maybeFail();
-    calls.add('reapply');
-    return _withOffset(_s.offsetMinutes);
-  }
-
-  @override
-  Future<ShipSnapshot> adoptSystemOffset() async {
-    _maybeFail();
-    calls.add('adoptSystemOffset');
-    _withOffset(_s.systemOffsetMinutes, result: false);
-    return _plain();
-  }
-
-  @override
-  Future<ShipSnapshot> setSync(bool enabled) async {
-    _maybeFail();
-    calls.add('setSync:$enabled');
-    _s = _s.copyWith(sync: enabled);
-    return _plain();
-  }
-
-  @override
-  Future<ShipSnapshot> setDday(String title, String? date) async {
-    _maybeFail();
-    calls.add('setDday:$title:$date');
-    if (date == null || date.trim().isEmpty) {
-      _s = _s.copyWith(clearDday: true);
-      return _plain();
-    }
-    final days = dday.daysLeft(date, _s.offsetMinutes, nowMs: _nowMs());
-    if (days == null) throw ArgumentError('날짜 형식 오류: $date');
-    _s = _s.copyWith(
-      ddayTitle: title.trim(),
-      ddayDate: date.trim(),
-      ddayDays: days,
-      ddayLabel: dday.ddayLabel(days),
-    );
-    return _plain();
-  }
-
-  @override
-  Future<ShipSnapshot> setWidgetOpacity(int percent) async {
-    _maybeFail();
-    calls.add('setWidgetOpacity:$percent');
-    _s = _s.copyWith(widgetOpacity: percent.clamp(0, 100));
-    return _plain();
-  }
-
-  @override
-  Future<ShipSnapshot> setUseRoot(bool enabled) async {
-    _maybeFail();
+  Future<DeviceInfo> setUseRoot(bool enabled) async {
     calls.add('setUseRoot:$enabled');
-    _s = _s.copyWith(useRoot: enabled);
-    return _plain();
+    info = DeviceInfo(
+      sdk: info.sdk,
+      release: info.release,
+      device: info.device,
+      sentryEnabled: info.sentryEnabled,
+      useRoot: enabled,
+      rootVerified: enabled ? true : null,
+    );
+    return info;
   }
 
   @override
@@ -325,6 +256,12 @@ class FakeShipBridge implements ShipBridge {
   Future<void> clearLog() async {
     calls.add('clearLog');
     logText = '';
+  }
+
+  @override
+  Future<void> appendLog(List<String> lines) async {
+    appended.addAll(lines);
+    logText = [logText, ...lines].where((l) => l.isNotEmpty).join('\n');
   }
 
   @override

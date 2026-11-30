@@ -266,122 +266,95 @@ struct PairingStartDto {
   }
 }
 
+/// 기존 네이티브 SharedPreferences(`ship_time`) 값. 첫 실행 이전(migration)과 미러에 쓴다.
+///
 /// Generated class from Pigeon that represents data sent in messages.
-struct ShipSnapshotDto {
-  /// 선박 시간 UTC 오프셋 (분, 30분 단위)
+struct LegacyPrefsDto {
+  /// 선박 시간 UTC 오프셋 (분). 저장된 값이 없으면 기기 오프셋 (기존 Prefs 동작)
   var offsetMinutes: Int64
-  var label: String
-  /// 시스템에 적용할 시간대. 없으면 null (표시 전용)
-  var zoneId: String? = nil
-  var systemSupported: Bool
+  /// 저장된 오프셋이 실제로 있었음 (없으면 [offsetMinutes] 는 기기 오프셋)
+  var hasOffset: Bool
   var ddayTitle: String
   /// "yyyy-MM-dd". 없으면 null
   var ddayDate: String? = nil
-  var ddayDays: Int64? = nil
-  var ddayLabel: String? = nil
   /// 위젯 배경 불투명도 0~100 %
   var widgetOpacity: Int64
   var sync: Bool
   var useRoot: Bool
-  var rootVerified: Bool? = nil
-  /// 0 none, 1 ok, 2 fail, 3 pending, 4 waiting
-  var statusState: Int64
-  var statusText: String
-  var systemZone: String
-  var systemOffsetMinutes: Int64
-  /// 1 자동, 0 수동, -1 모름
-  var autoTimeZone: Int64
-  /// 시스템에 아직 적용하지 못한 변경이 있음
-  var pendingApply: Bool
-  var sentryEnabled: Bool
-  var sdk: Int64
-  var release: String
-  var device: String
-  /// 직전 동작(adjust/setOffset/reapply) 결과. 그 외에는 null
-  var lastOk: Bool? = nil
-  var lastMessage: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
-  static func fromList(_ pigeonVar_list: [Any?]) -> ShipSnapshotDto? {
+  static func fromList(_ pigeonVar_list: [Any?]) -> LegacyPrefsDto? {
     let offsetMinutes = pigeonVar_list[0] as! Int64
-    let label = pigeonVar_list[1] as! String
-    let zoneId: String? = nilOrValue(pigeonVar_list[2])
-    let systemSupported = pigeonVar_list[3] as! Bool
-    let ddayTitle = pigeonVar_list[4] as! String
-    let ddayDate: String? = nilOrValue(pigeonVar_list[5])
-    let ddayDays: Int64? = nilOrValue(pigeonVar_list[6])
-    let ddayLabel: String? = nilOrValue(pigeonVar_list[7])
-    let widgetOpacity = pigeonVar_list[8] as! Int64
-    let sync = pigeonVar_list[9] as! Bool
-    let useRoot = pigeonVar_list[10] as! Bool
-    let rootVerified: Bool? = nilOrValue(pigeonVar_list[11])
-    let statusState = pigeonVar_list[12] as! Int64
-    let statusText = pigeonVar_list[13] as! String
-    let systemZone = pigeonVar_list[14] as! String
-    let systemOffsetMinutes = pigeonVar_list[15] as! Int64
-    let autoTimeZone = pigeonVar_list[16] as! Int64
-    let pendingApply = pigeonVar_list[17] as! Bool
-    let sentryEnabled = pigeonVar_list[18] as! Bool
-    let sdk = pigeonVar_list[19] as! Int64
-    let release = pigeonVar_list[20] as! String
-    let device = pigeonVar_list[21] as! String
-    let lastOk: Bool? = nilOrValue(pigeonVar_list[22])
-    let lastMessage: String? = nilOrValue(pigeonVar_list[23])
+    let hasOffset = pigeonVar_list[1] as! Bool
+    let ddayTitle = pigeonVar_list[2] as! String
+    let ddayDate: String? = nilOrValue(pigeonVar_list[3])
+    let widgetOpacity = pigeonVar_list[4] as! Int64
+    let sync = pigeonVar_list[5] as! Bool
+    let useRoot = pigeonVar_list[6] as! Bool
 
-    return ShipSnapshotDto(
+    return LegacyPrefsDto(
       offsetMinutes: offsetMinutes,
-      label: label,
-      zoneId: zoneId,
-      systemSupported: systemSupported,
+      hasOffset: hasOffset,
       ddayTitle: ddayTitle,
       ddayDate: ddayDate,
-      ddayDays: ddayDays,
-      ddayLabel: ddayLabel,
       widgetOpacity: widgetOpacity,
       sync: sync,
-      useRoot: useRoot,
-      rootVerified: rootVerified,
-      statusState: statusState,
-      statusText: statusText,
-      systemZone: systemZone,
-      systemOffsetMinutes: systemOffsetMinutes,
-      autoTimeZone: autoTimeZone,
-      pendingApply: pendingApply,
-      sentryEnabled: sentryEnabled,
-      sdk: sdk,
-      release: release,
-      device: device,
-      lastOk: lastOk,
-      lastMessage: lastMessage
+      useRoot: useRoot
     )
   }
   func toList() -> [Any?] {
     return [
       offsetMinutes,
-      label,
-      zoneId,
-      systemSupported,
+      hasOffset,
       ddayTitle,
       ddayDate,
-      ddayDays,
-      ddayLabel,
       widgetOpacity,
       sync,
       useRoot,
-      rootVerified,
-      statusState,
-      statusText,
-      systemZone,
-      systemOffsetMinutes,
-      autoTimeZone,
-      pendingApply,
-      sentryEnabled,
+    ]
+  }
+}
+
+/// 로그·진단 화면에 보이는 기기 정보
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct DeviceInfoDto {
+  var sdk: Int64
+  var release: String
+  var device: String
+  /// release 이고 Sentry DSN 이 있을 때만 true (M5 에서 Crashlytics 로 교체)
+  var sentryEnabled: Bool
+  var useRoot: Bool
+  var rootVerified: Bool? = nil
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> DeviceInfoDto? {
+    let sdk = pigeonVar_list[0] as! Int64
+    let release = pigeonVar_list[1] as! String
+    let device = pigeonVar_list[2] as! String
+    let sentryEnabled = pigeonVar_list[3] as! Bool
+    let useRoot = pigeonVar_list[4] as! Bool
+    let rootVerified: Bool? = nilOrValue(pigeonVar_list[5])
+
+    return DeviceInfoDto(
+      sdk: sdk,
+      release: release,
+      device: device,
+      sentryEnabled: sentryEnabled,
+      useRoot: useRoot,
+      rootVerified: rootVerified
+    )
+  }
+  func toList() -> [Any?] {
+    return [
       sdk,
       release,
       device,
-      lastOk,
-      lastMessage,
+      sentryEnabled,
+      useRoot,
+      rootVerified,
     ]
   }
 }
@@ -406,7 +379,9 @@ private class DorosPlatformPigeonPigeonCodecReader: FlutterStandardReader {
     case 134:
       return PairingStartDto.fromList(self.readValue() as! [Any?])
     case 135:
-      return ShipSnapshotDto.fromList(self.readValue() as! [Any?])
+      return LegacyPrefsDto.fromList(self.readValue() as! [Any?])
+    case 136:
+      return DeviceInfoDto.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
     }
@@ -433,8 +408,11 @@ private class DorosPlatformPigeonPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PairingStartDto {
       super.writeByte(134)
       super.writeValue(value.toList())
-    } else if let value = value as? ShipSnapshotDto {
+    } else if let value = value as? LegacyPrefsDto {
       super.writeByte(135)
+      super.writeValue(value.toList())
+    } else if let value = value as? DeviceInfoDto {
+      super.writeByte(136)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -710,18 +688,17 @@ class CrewControlApiSetup {
 }
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol ShipBridgeApi {
-  func getSnapshot(completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
-  func adjustOffset(deltaMinutes: Int64, completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
-  func setOffset(offsetMinutes: Int64, completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
-  func reapply(completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
-  func adoptSystemOffset(completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
-  func setSync(enabled: Bool, completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
-  /// [date] 가 null 이면 디데이 삭제
-  func setDday(title: String, date: String?, completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
-  func setWidgetOpacity(percent: Int64, completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
-  func setUseRoot(enabled: Bool, completion: @escaping (Result<ShipSnapshotDto, Error>) -> Void)
+  /// 기존 `ship_time` prefs 를 한 번 읽는다 (Dart prefs 에 doros.migrated_v1 이 없을 때만)
+  func readLegacyPrefs() throws -> LegacyPrefsDto
+  /// Dart 가 원본인 설정을 기존 `ship_time` prefs 에 비춰 둔다.
+  /// crew 네이티브 재연결(적용 대기 zone)·디버그 훅·위젯 폴백이 같은 값을 보도록 하는 이행용.
+  func mirrorLegacyPrefs(prefs: LegacyPrefsDto) throws
+  func getDeviceInfo() throws -> DeviceInfoDto
+  func setUseRoot(enabled: Bool, completion: @escaping (Result<DeviceInfoDto, Error>) -> Void)
   func getLog() throws -> String
   func clearLog() throws
+  /// Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전)
+  func appendLog(lines: [String]) throws
   func reportError(message: String, stack: String?) throws
 }
 
@@ -731,137 +708,49 @@ class ShipBridgeApiSetup {
   /// Sets up an instance of `ShipBridgeApi` to handle messages through the `binaryMessenger`.
   static func setUp(binaryMessenger: FlutterBinaryMessenger, api: ShipBridgeApi?, messageChannelSuffix: String = "") {
     let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
-    let getSnapshotChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.getSnapshot\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// 기존 `ship_time` prefs 를 한 번 읽는다 (Dart prefs 에 doros.migrated_v1 이 없을 때만)
+    let readLegacyPrefsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.readLegacyPrefs\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      getSnapshotChannel.setMessageHandler { _, reply in
-        api.getSnapshot { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
+      readLegacyPrefsChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.readLegacyPrefs()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
         }
       }
     } else {
-      getSnapshotChannel.setMessageHandler(nil)
+      readLegacyPrefsChannel.setMessageHandler(nil)
     }
-    let adjustOffsetChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.adjustOffset\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// Dart 가 원본인 설정을 기존 `ship_time` prefs 에 비춰 둔다.
+    /// crew 네이티브 재연결(적용 대기 zone)·디버그 훅·위젯 폴백이 같은 값을 보도록 하는 이행용.
+    let mirrorLegacyPrefsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.mirrorLegacyPrefs\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      adjustOffsetChannel.setMessageHandler { message, reply in
+      mirrorLegacyPrefsChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
-        let deltaMinutesArg = args[0] as! Int64
-        api.adjustOffset(deltaMinutes: deltaMinutesArg) { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
+        let prefsArg = args[0] as! LegacyPrefsDto
+        do {
+          try api.mirrorLegacyPrefs(prefs: prefsArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
         }
       }
     } else {
-      adjustOffsetChannel.setMessageHandler(nil)
+      mirrorLegacyPrefsChannel.setMessageHandler(nil)
     }
-    let setOffsetChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.setOffset\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    let getDeviceInfoChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.getDeviceInfo\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      setOffsetChannel.setMessageHandler { message, reply in
-        let args = message as! [Any?]
-        let offsetMinutesArg = args[0] as! Int64
-        api.setOffset(offsetMinutes: offsetMinutesArg) { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
+      getDeviceInfoChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.getDeviceInfo()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
         }
       }
     } else {
-      setOffsetChannel.setMessageHandler(nil)
-    }
-    let reapplyChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.reapply\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      reapplyChannel.setMessageHandler { _, reply in
-        api.reapply { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
-        }
-      }
-    } else {
-      reapplyChannel.setMessageHandler(nil)
-    }
-    let adoptSystemOffsetChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.adoptSystemOffset\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      adoptSystemOffsetChannel.setMessageHandler { _, reply in
-        api.adoptSystemOffset { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
-        }
-      }
-    } else {
-      adoptSystemOffsetChannel.setMessageHandler(nil)
-    }
-    let setSyncChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.setSync\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      setSyncChannel.setMessageHandler { message, reply in
-        let args = message as! [Any?]
-        let enabledArg = args[0] as! Bool
-        api.setSync(enabled: enabledArg) { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
-        }
-      }
-    } else {
-      setSyncChannel.setMessageHandler(nil)
-    }
-    /// [date] 가 null 이면 디데이 삭제
-    let setDdayChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.setDday\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      setDdayChannel.setMessageHandler { message, reply in
-        let args = message as! [Any?]
-        let titleArg = args[0] as! String
-        let dateArg: String? = nilOrValue(args[1])
-        api.setDday(title: titleArg, date: dateArg) { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
-        }
-      }
-    } else {
-      setDdayChannel.setMessageHandler(nil)
-    }
-    let setWidgetOpacityChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.setWidgetOpacity\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      setWidgetOpacityChannel.setMessageHandler { message, reply in
-        let args = message as! [Any?]
-        let percentArg = args[0] as! Int64
-        api.setWidgetOpacity(percent: percentArg) { result in
-          switch result {
-          case .success(let res):
-            reply(wrapResult(res))
-          case .failure(let error):
-            reply(wrapError(error))
-          }
-        }
-      }
-    } else {
-      setWidgetOpacityChannel.setMessageHandler(nil)
+      getDeviceInfoChannel.setMessageHandler(nil)
     }
     let setUseRootChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.setUseRoot\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
@@ -905,6 +794,22 @@ class ShipBridgeApiSetup {
       }
     } else {
       clearLogChannel.setMessageHandler(nil)
+    }
+    /// Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전)
+    let appendLogChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.appendLog\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      appendLogChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let linesArg = args[0] as! [String]
+        do {
+          try api.appendLog(lines: linesArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      appendLogChannel.setMessageHandler(nil)
     }
     let reportErrorChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.reportError\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

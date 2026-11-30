@@ -5,6 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:doros/app.dart';
 import 'package:doros/app/providers.dart';
 import 'package:doros/core/ship/ship_snapshot.dart';
+import 'package:doros/data/settings_repository.dart';
+import 'package:doros/features/watch/domain/ship_settings.dart';
 import 'package:doros/pages/home_view_model.dart';
 import 'package:doros/pages/log_view_model.dart';
 import 'package:doros/pages/settings_view_model.dart';
@@ -16,54 +18,11 @@ import 'package:doros/platform/guide_device_platform.dart';
 import 'package:doros/platform/pigeon/doros_platform.g.dart';
 import 'package:doros/platform/pigeon_mappers.dart';
 import 'package:doros/platform/ship_bridge.dart';
+import 'package:doros/platform/widget_bridge.dart';
 import 'package:doros/ui.dart';
 
 /// 2026-11-15 00:00 UTC
 final _now = DateTime.utc(2026, 11, 15).millisecondsSinceEpoch;
-
-ShipSnapshotDto _dto({
-  int offsetMinutes = 540,
-  String label = 'UTC+9',
-  String? zoneId = 'Etc/GMT-9',
-  bool systemSupported = true,
-  String ddayTitle = '',
-  String? ddayDate,
-  int? ddayDays,
-  String? ddayLabel,
-  int widgetOpacity = 90,
-  bool sync = true,
-  int statusState = 0,
-  String systemZone = 'Asia/Seoul',
-  int systemOffsetMinutes = 540,
-  bool? lastOk,
-  String? lastMessage,
-}) =>
-    ShipSnapshotDto(
-      offsetMinutes: offsetMinutes,
-      label: label,
-      zoneId: zoneId,
-      systemSupported: systemSupported,
-      ddayTitle: ddayTitle,
-      ddayDate: ddayDate,
-      ddayDays: ddayDays,
-      ddayLabel: ddayLabel,
-      widgetOpacity: widgetOpacity,
-      sync: sync,
-      useRoot: false,
-      rootVerified: null,
-      statusState: statusState,
-      statusText: '',
-      systemZone: systemZone,
-      systemOffsetMinutes: systemOffsetMinutes,
-      autoTimeZone: 1,
-      pendingApply: false,
-      sentryEnabled: false,
-      sdk: 34,
-      release: '14',
-      device: 'Google Pixel 8',
-      lastOk: lastOk,
-      lastMessage: lastMessage,
-    );
 
 ControlStatusDto _controlDto(ControlPhaseDto phase, {String? message}) =>
     ControlStatusDto(
@@ -96,31 +55,65 @@ class _FakeHostDeviceApi extends HostDeviceApi {
 
 class _FakeShipBridgeApi extends ShipBridgeApi {
   final calls = <String>[];
+  LegacyPrefsDto? mirrored;
 
   @override
-  Future<ShipSnapshotDto> getSnapshot() async => _dto();
+  Future<LegacyPrefsDto> readLegacyPrefs() async => LegacyPrefsDto(
+        offsetMinutes: 570,
+        hasOffset: true,
+        ddayTitle: '입항',
+        ddayDate: '2026-12-01',
+        widgetOpacity: 40,
+        sync: false,
+        useRoot: true,
+      );
 
   @override
-  Future<ShipSnapshotDto> adjustOffset(int deltaMinutes) async {
-    calls.add('adjustOffset:$deltaMinutes');
-    return _dto(
-      offsetMinutes: 540 + deltaMinutes,
-      label: 'UTC+10',
-      zoneId: 'Etc/GMT-10',
-      lastOk: true,
-      lastMessage: 'UTC+10 적용 (cmd)',
-    );
+  Future<void> mirrorLegacyPrefs(LegacyPrefsDto prefs) async {
+    calls.add('mirror:${prefs.offsetMinutes}');
+    mirrored = prefs;
   }
+
+  @override
+  Future<DeviceInfoDto> getDeviceInfo() async => DeviceInfoDto(
+        sdk: 34,
+        release: '14',
+        device: 'Google Pixel 8',
+        sentryEnabled: false,
+        useRoot: false,
+      );
+
+  @override
+  Future<void> appendLog(List<String> lines) async =>
+      calls.add('appendLog:${lines.length}');
 }
 
-ProviderContainer _container({
-  DevicePlatform? platform,
-  ShipBridge? bridge,
-}) {
-  final c = ProviderContainer(overrides: [
-    devicePlatformProvider.overrideWithValue(platform ?? FakeDevicePlatform()),
-    shipBridgeProvider.overrideWithValue(bridge ?? FakeShipBridge()),
-  ]);
+/// 테스트 하나의 의존성 묶음
+class _Deps {
+  _Deps({
+    DevicePlatform? platform,
+    FakeShipBridge? bridge,
+    InMemorySettingsRepository? settings,
+  })  : platform = platform ?? FakeDevicePlatform(),
+        bridge = bridge ?? FakeShipBridge(),
+        settings = settings ?? InMemorySettingsRepository();
+
+  final DevicePlatform platform;
+  final FakeShipBridge bridge;
+  final InMemorySettingsRepository settings;
+  final widgets = FakeWidgetBridge();
+
+  List<Override> get overrides => [
+        devicePlatformProvider.overrideWithValue(platform),
+        shipBridgeProvider.overrideWithValue(bridge),
+        settingsRepositoryProvider.overrideWithValue(settings),
+        widgetBridgeProvider.overrideWithValue(widgets),
+        nowMsProvider.overrideWithValue(() => _now),
+      ];
+}
+
+ProviderContainer _container(_Deps d) {
+  final c = ProviderContainer(overrides: d.overrides);
   addTearDown(c.dispose);
   return c;
 }
@@ -154,36 +147,6 @@ void main() {
       expect(ShipSnapshot.maxOffset, 840);
     });
 
-    test('Pigeon DTO 변환', () {
-      final s = _dto(
-        offsetMinutes: 90,
-        label: 'UTC+1:30',
-        zoneId: null,
-        systemSupported: false,
-        ddayTitle: '입항',
-        ddayDate: '2026-12-01',
-        ddayDays: 16,
-        ddayLabel: 'D-16',
-        widgetOpacity: 40,
-        sync: false,
-        statusState: 4,
-        lastOk: true,
-        lastMessage: 'UTC+1:30 (표시 전용)',
-      ).toModel();
-      expect(s.offsetMinutes, 90);
-      expect(s.zoneId, isNull);
-      expect(s.systemSupported, isFalse);
-      expect(s.ddayTitle, '입항');
-      expect(s.ddayDate, '2026-12-01');
-      expect(s.ddayDays, 16);
-      expect(s.ddayLabel, 'D-16');
-      expect(s.widgetOpacity, 40);
-      expect(s.sync, isFalse);
-      expect(s.status, ShipApplyStatus.waiting);
-      expect(s.lastMessage, 'UTC+1:30 (표시 전용)');
-      expect(s.device, 'Google Pixel 8');
-    });
-
     test('상태 코드 → enum (모르는 값은 none)', () {
       expect(ShipApplyStatus.fromCode(0), ShipApplyStatus.none);
       expect(ShipApplyStatus.fromCode(1), ShipApplyStatus.ok);
@@ -204,14 +167,16 @@ void main() {
     });
 
     test('copyWith 로 디데이·직전 결과 지우기', () {
-      final s = _dto(
+      const s = ShipSnapshot(
+        offsetMinutes: 540,
+        label: 'UTC+9',
         ddayTitle: '입항',
         ddayDate: '2026-12-01',
         ddayDays: 16,
         ddayLabel: 'D-16',
         lastOk: true,
         lastMessage: 'x',
-      ).toModel();
+      );
       final c = s.copyWith(clearDday: true, clearLast: true);
       expect(c.ddayDate, isNull);
       expect(c.ddayLabel, isNull);
@@ -285,17 +250,32 @@ void main() {
       expect(broken.capabilities.deviceTzControl, isFalse);
     });
 
-    test('PigeonShipBridge 는 DTO 를 ShipSnapshot 으로 바꾼다', () async {
+    test('PigeonShipBridge: 기존 prefs 읽기·미러·기기 정보 DTO 변환', () async {
       final api = _FakeShipBridgeApi();
       final bridge = PigeonShipBridge(api: api);
-      final s = await bridge.snapshot();
-      expect(s.offsetMinutes, 540);
-      expect(s.label, 'UTC+9');
-      final a = await bridge.adjust(60);
-      expect(api.calls, ['adjustOffset:60']);
-      expect(a.offsetMinutes, 600);
-      expect(a.lastOk, isTrue);
-      expect(a.lastMessage, 'UTC+10 적용 (cmd)');
+      final legacy = await bridge.readLegacy();
+      expect(legacy!.hasOffset, isTrue);
+      expect(legacy.settings.shipOffsetMinutes, 570);
+      expect(legacy.settings.ddayTitle, '입항');
+      expect(legacy.settings.ddayDate, '2026-12-01');
+      expect(legacy.settings.widgetOpacity, 40);
+      expect(legacy.settings.syncDeviceTz, isFalse);
+      expect(legacy.settings.useRoot, isTrue);
+
+      await bridge.mirrorLegacy(const ShipSettings(
+          shipOffsetMinutes: 600, ddayTitle: '무시됨', ddayDate: ''));
+      expect(api.calls, ['mirror:600']);
+      expect(api.mirrored!.ddayDate, isNull);
+      expect(api.mirrored!.ddayTitle, '');
+      expect(api.mirrored!.sync, isTrue);
+
+      final info = await bridge.deviceInfo();
+      expect(info.device, 'Google Pixel 8');
+      expect(info.sdk, 34);
+      expect(info.rootVerified, isNull);
+
+      await bridge.appendLog(['a', 'b']);
+      expect(api.calls.last, 'appendLog:2');
     });
   });
 
@@ -309,58 +289,62 @@ void main() {
       expect(p.openDateSettingsCalls, 1);
     });
 
-    test('FakeDevicePlatform.crew 는 제어를 가진다', () async {
+    test('FakeDevicePlatform.crew 는 제어를 가지고, 적용하면 기기 시간대가 바뀐다', () async {
       final p = FakeDevicePlatform.crew();
       final control = p.control! as FakeDeviceTzControl;
       final events = <ControlStatus>[];
       final sub = control.status.listen(events.add);
       final s = await control.connect();
       expect(s.connected, isTrue);
-      final r = await control.apply('Etc/GMT-9');
+      final r = await control.apply('Etc/GMT-10');
       expect(r.ok, isTrue);
+      expect((await p.currentDeviceTz()).offsetMinutes, 600);
       await control.disconnect();
       await Future<void>.delayed(Duration.zero);
       expect(
           events.map((e) => e.phase), [ControlPhase.ready, ControlPhase.idle]);
-      expect(control.calls, ['connect', 'apply:Etc/GMT-9', 'disconnect:false']);
+      expect(
+          control.calls, ['connect', 'apply:Etc/GMT-10', 'disconnect:false']);
+      final w = await control.apply('Etc/GMT-9');
+      expect(w.ok, isFalse);
+      expect(w.waiting, isTrue);
       await sub.cancel();
-    });
-
-    test('FakeShipBridge: 오프셋은 범위 안·30분 단위, 디데이 계산', () async {
-      final b = FakeShipBridge(nowMs: () => _now);
-      expect((await b.adjust(60)).label, 'UTC+10');
-      expect((await b.setOffset(10000)).offsetMinutes, 840);
-      expect((await b.setOffset(-10000)).offsetMinutes, -720);
-      final h = await b.setOffset(90);
-      expect(h.label, 'UTC+1:30');
-      expect(h.zoneId, isNull);
-      expect(h.systemSupported, isFalse);
-      await b.setOffset(0);
-      final d = await b.setDday('입항', '2026-12-01');
-      expect(d.ddayDays, 16);
-      expect(d.ddayLabel, 'D-16');
-      final cleared = await b.setDday('', null);
-      expect(cleared.ddayDate, isNull);
-      expect(cleared.ddayLabel, isNull);
-      expect(() => b.setDday('x', '2026-02-30'), throwsArgumentError);
     });
   });
 
   group('Riverpod ViewModel (ProviderContainer override)', () {
-    test('ShipControllerNotifier: 첫 조회 → 스냅샷·로그', () async {
-      final bridge = FakeShipBridge(logText: 'a\nb\n');
-      final c = _container(bridge: bridge);
+    test('ShipControllerNotifier: 첫 조회 → 설정·기기 정보·로그 스냅샷, 위젯 갱신', () async {
+      final d = _Deps(bridge: FakeShipBridge(logText: 'a\nb\n'));
+      final c = _container(d);
       expect(c.read(shipStateProvider).snapshot, isNull);
       await _load(c);
       final s = c.read(shipStateProvider);
       expect(s.snapshot?.offsetMinutes, 540);
+      expect(s.snapshot?.label, 'UTC+9');
+      expect(s.snapshot?.zoneId, 'Etc/GMT-9');
+      expect(s.snapshot?.systemZone, 'Asia/Seoul');
+      expect(s.snapshot?.device, 'Google Pixel 8');
       expect(s.log, 'a\nb\n');
       expect(s.busy, isFalse);
       expect(s.control, isNull);
+      expect(d.settings.reloadCalls, greaterThan(0));
+      expect(d.widgets.last?.offsetLabel, 'UTC+9');
+      expect(d.widgets.last?.statusWhenMatch, '기기 시계와 같음');
     });
 
-    test('adjust: busy 처리, 결과 토스트', () async {
-      final c = _container();
+    test('복귀(refresh) 때 다른 isolate(위젯 콜백)가 바꾼 값을 다시 읽는다', () async {
+      final d = _Deps();
+      final c = _container(d);
+      await _load(c);
+      d.settings.pendingExternal = const ShipSettings(shipOffsetMinutes: 660);
+      await c.read(shipStateProvider.notifier).refresh();
+      expect(c.read(shipStateProvider).snapshot?.offsetMinutes, 660);
+      expect(d.widgets.last?.offsetLabel, 'UTC+11');
+    });
+
+    test('adjust (store): Dart 가 계산·저장·위젯, 표시 전용 토스트', () async {
+      final d = _Deps();
+      final c = _container(d);
       await _load(c);
       final toasts = <ToastMsg?>[];
       c.listen(toastProvider, (_, next) => toasts.add(next));
@@ -368,27 +352,136 @@ void main() {
       c.listen(shipStateProvider, (_, next) => busy.add(next.busy));
       await c.read(shipStateProvider.notifier).adjust(60);
       expect(c.read(shipStateProvider).snapshot?.offsetMinutes, 600);
+      expect(d.settings.shipOffset(), 600);
+      expect(d.widgets.last?.offsetLabel, 'UTC+10');
+      expect(d.widgets.last?.clockZoneId, 'Etc/GMT-10');
+      expect(d.bridge.mirrored.last.shipOffsetMinutes, 600);
       expect(busy.first, isTrue);
       expect(busy.last, isFalse);
-      expect(toasts.single?.msg, '선박 시간 UTC+10 (표시 전용)');
+      expect(toasts.single?.msg, '선박 시간 UTC+10 (시스템 미연동)');
       expect(toasts.single?.error, isFalse);
     });
 
-    test('오류는 오류 토스트로', () async {
-      final bridge = FakeShipBridge();
-      final c = _container(bridge: bridge);
+    test('crew + sync: 오프셋 변경은 Dart 가 zone 을 정해 control.apply 를 부른다', () async {
+      final control = FakeDeviceTzControl(
+          initial: const ControlStatus(
+              phase: ControlPhase.ready, via: '127.0.0.1:5555'));
+      final d = _Deps(platform: FakeDevicePlatform.crew(control: control));
+      final c = _container(d);
       await _load(c);
       final toasts = <ToastMsg?>[];
       c.listen(toastProvider, (_, next) => toasts.add(next));
-      bridge.failNext = StateError('boom');
+      final n = c.read(shipStateProvider.notifier);
+
+      await n.adjust(60);
+      expect(control.calls, ['apply:Etc/GMT-10']);
+      var s = c.read(shipStateProvider).snapshot!;
+      expect(s.offsetMinutes, 600);
+      expect(s.status, ShipApplyStatus.ok);
+      expect(s.systemOffsetMinutes, 600);
+      expect(s.systemMatches, isTrue);
+      expect(toasts.last?.msg, 'Etc/GMT-10 적용');
+      // 적용 중 → 결과 순서로 위젯을 두 번 쓴다
+      final last2 = d.widgets.pushes.reversed.take(2).toList().reversed;
+      expect(last2.map((w) => w.statusWhenMismatch), ['적용 중…', '기기 시계와 다름']);
+
+      await n.adjust(30); // UTC+10:30 → 시스템 시간대 없음
+      expect(control.calls.length, 1);
+      expect(toasts.last?.msg, '선박 시간 UTC+10:30 (시스템 시간대 없음 – 표시 전용)');
+      expect(d.bridge.appended.last, contains('표시만 함'));
+      expect(c.read(shipStateProvider).snapshot!.systemSupported, isFalse);
+
+      await n.setOffset(330); // UTC+5:30 → Asia/Kolkata
+      expect(control.calls.last, 'apply:Asia/Kolkata');
+
+      await n.setSync(false);
+      await n.adjust(-60);
+      expect(control.calls.length, 2);
+      expect(toasts.last?.msg, '선박 시간 UTC+4:30 (시스템 미연동)');
+      expect(d.widgets.last?.statusWhenMatch, '표시 전용');
+
+      await n.setSync(true);
+      await n.reapply();
+      expect(control.calls.last, 'apply:Asia/Kabul');
+    });
+
+    test('crew 미연결: 적용 대기 상태와 위젯 "적용 대기"', () async {
+      final control = FakeDeviceTzControl();
+      final d = _Deps(platform: FakeDevicePlatform.crew(control: control));
+      final c = _container(d);
+      await _load(c);
+      final toasts = <ToastMsg?>[];
+      c.listen(toastProvider, (_, next) => toasts.add(next));
+      await c.read(shipStateProvider.notifier).setOffset(600);
+      final s = c.read(shipStateProvider).snapshot!;
+      expect(s.status, ShipApplyStatus.waiting);
+      expect(s.pendingApply, isTrue);
+      expect(s.statusText, 'Etc/GMT-10 적용 대기');
+      expect(toasts.last?.error, isTrue);
+      expect(d.widgets.last?.statusWhenMismatch, '적용 대기');
+    });
+
+    test('오류는 오류 토스트로 (저장 실패)', () async {
+      final d = _Deps();
+      final c = _container(d);
+      await _load(c);
+      final toasts = <ToastMsg?>[];
+      c.listen(toastProvider, (_, next) => toasts.add(next));
+      d.settings.failNextWrite = StateError('boom');
       await c.read(shipStateProvider.notifier).setOffset(600);
       expect(toasts.single?.error, isTrue);
       expect(toasts.single?.msg, contains('boom'));
       expect(c.read(shipStateProvider).busy, isFalse);
+      expect(d.settings.shipOffset(), 540);
+    });
+
+    test('디데이·불투명도·기기 오프셋 가져오기는 Dart 저장 + 위젯 즉시 갱신', () async {
+      final d = _Deps(
+          platform: FakeDevicePlatform(
+              deviceTz:
+                  const DeviceTz(zoneId: 'Asia/Kolkata', offsetMinutes: 330)));
+      final c = _container(d);
+      await _load(c);
+      final n = c.read(shipStateProvider.notifier);
+      final toasts = <ToastMsg?>[];
+      c.listen(toastProvider, (_, next) => toasts.add(next));
+
+      await n.setDday('입항', '2026-12-01');
+      var s = c.read(shipStateProvider).snapshot!;
+      expect(s.ddayDays, 16);
+      expect(s.ddayLabel, 'D-16');
+      expect(d.settings.ddayDate(), '2026-12-01');
+      expect(d.widgets.last?.header, 'D-16 입항');
+      expect(d.widgets.last?.ddaySlots.length, 7);
+      expect(d.bridge.mirrored.last.ddayDate, '2026-12-01');
+
+      await n.setDday('x', '2026-02-30');
+      expect(toasts.last?.error, isTrue);
+      expect(toasts.last?.msg, contains('날짜 형식 오류'));
+      expect(d.settings.ddayDate(), '2026-12-01');
+
+      await n.setDday('', null);
+      s = c.read(shipStateProvider).snapshot!;
+      expect(s.ddayDate, isNull);
+      expect(d.widgets.last?.header, 'SHIP TIME');
+
+      await n.setWidgetOpacity(140);
+      expect(d.settings.widgetOpacity(), 100);
+      expect(d.widgets.last?.widgetOpacity, 100);
+      expect(c.read(shipStateProvider).snapshot!.widgetOpacity, 100);
+
+      await n.adoptSystemOffset();
+      expect(d.settings.shipOffset(), 330);
+      expect(d.widgets.last?.offsetLabel, 'UTC+5:30');
+
+      await n.setUseRoot(true);
+      expect(d.settings.useRoot(), isTrue);
+      expect(d.bridge.calls, contains('setUseRoot:true'));
+      expect(c.read(shipStateProvider).snapshot!.rootVerified, isTrue);
     });
 
     test('HomeViewModel: adjust 는 고양이를 움직이고 오프셋을 바꾼다', () async {
-      final c = _container();
+      final c = _container(_Deps());
       await _load(c);
       c.listen(homeViewModelProvider, (_, __) {});
       final before = c.read(homeViewModelProvider);
@@ -408,7 +501,7 @@ void main() {
     });
 
     test('SettingsViewModel: store 는 제어 없음', () async {
-      final c = _container();
+      final c = _container(_Deps());
       await _load(c);
       c.listen(settingsViewModelProvider, (_, __) {});
       final ui = c.read(settingsViewModelProvider);
@@ -426,7 +519,8 @@ void main() {
         pairingStart: (started: false, reason: 'notification_denied'),
         pairingPort: 37123,
       );
-      final c = _container(platform: FakeDevicePlatform.crew(control: control));
+      final c = _container(
+          _Deps(platform: FakeDevicePlatform.crew(control: control)));
       await _load(c);
       c.listen(settingsViewModelProvider, (_, __) {});
       final toasts = <ToastMsg?>[];
@@ -461,10 +555,22 @@ void main() {
           ]));
     });
 
+    test('SettingsViewModel: 불투명도는 Dart 저장소로', () async {
+      final d = _Deps();
+      final c = _container(d);
+      await _load(c);
+      c.listen(settingsViewModelProvider, (_, __) {});
+      await c.read(settingsViewModelProvider.notifier).setWidgetOpacity(35);
+      expect(d.settings.widgetOpacity(), 35);
+      expect(c.read(settingsViewModelProvider).snapshot?.widgetOpacity, 35);
+      expect(d.widgets.last?.widgetOpacity, 35);
+    });
+
     test('LogViewModel: 줄 수·복사 머리글', () async {
-      final bridge = FakeShipBridge(
-          logText: List.generate(250, (i) => 'line $i').join('\n'));
-      final c = _container(bridge: bridge);
+      final d = _Deps(
+          bridge: FakeShipBridge(
+              logText: List.generate(250, (i) => 'line $i').join('\n')));
+      final c = _container(d);
       await _load(c);
       c.listen(logViewModelProvider, (_, __) {});
       final ui = c.read(logViewModelProvider);
@@ -478,24 +584,20 @@ void main() {
   });
 
   group('화면 (Fake 플랫폼)', () {
-    Future<FakeShipBridge> pumpApp(WidgetTester tester,
+    Future<_Deps> pumpApp(WidgetTester tester,
         {DevicePlatform? platform}) async {
-      final bridge = FakeShipBridge();
+      final d = _Deps(platform: platform);
       await tester.pumpWidget(ProviderScope(
-        overrides: [
-          devicePlatformProvider
-              .overrideWithValue(platform ?? FakeDevicePlatform()),
-          shipBridgeProvider.overrideWithValue(bridge),
-        ],
+        overrides: d.overrides,
         child: const ShipTimeApp(),
       ));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      return bridge;
+      return d;
     }
 
     testWidgets('3탭과 시간 탭이 그대로 보인다', (tester) async {
-      final bridge = await pumpApp(tester);
+      final d = await pumpApp(tester);
       expect(find.text('도로스'), findsOneWidget);
       expect(find.text('SHIP TIME'), findsOneWidget);
       expect(find.text('시간'), findsOneWidget);
@@ -507,8 +609,8 @@ void main() {
       await tester.tap(find.text('+1h'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(bridge.calls, contains('adjust:60'));
-      expect(bridge.current.offsetMinutes, 600);
+      expect(d.settings.shipOffset(), 600);
+      expect(d.widgets.last?.offsetLabel, 'UTC+10');
       expect(find.text('UTC+10'), findsWidgets);
 
       await _unmount(tester);

@@ -1,29 +1,46 @@
-import '../core/ship/ship_snapshot.dart';
+import '../data/settings_repository.dart';
+import '../features/watch/domain/ship_settings.dart';
 import 'pigeon/doros_platform.g.dart';
 
-/// M3 이행용: 선박 시간 설정·상태의 원본이 아직 네이티브(Prefs)일 때 쓰는 타입 있는 브리지.
-/// M4 에서 설정 Repository·위젯 스냅샷이 Dart 로 옮겨지면 제거한다.
+/// 로그·진단 화면에 보이는 기기 정보
+final class DeviceInfo {
+  const DeviceInfo({
+    this.sdk = 0,
+    this.release = '',
+    this.device = '',
+    this.sentryEnabled = false,
+    this.useRoot = false,
+    this.rootVerified,
+  });
+
+  final int sdk;
+  final String release;
+  final String device;
+
+  /// release + Sentry DSN 이 있을 때만 진단 로그를 개발자에게 보낸다 (M5 에서 Crashlytics)
+  final bool sentryEnabled;
+  final bool useRoot;
+  final bool? rootVerified;
+}
+
+/// M4 잔여 이행용 브리지. 설정·오프셋·디데이·위젯 상태의 원본은 Dart
+/// ([SettingsRepository] + `WidgetBridge`)로 옮겨졌고, 여기 남은 것은
+/// 기존 `ship_time` prefs 1회 읽기·미러, 기기 정보, 루트 옵션, 진단 로그뿐이다.
+/// M5(로그 Dart화)·M6(죽은 Kotlin 삭제)에서 없앤다.
 abstract class ShipBridge {
-  Future<ShipSnapshot> snapshot();
+  /// 기존 네이티브 prefs (첫 실행 이전용)
+  Future<LegacySettings?> readLegacy();
 
-  /// [deltaMinutes]: ±60 / ±30
-  Future<ShipSnapshot> adjust(int deltaMinutes);
+  /// Dart 설정을 기존 네이티브 prefs 에 비춰 둔다
+  /// (crew 네이티브 재연결의 적용 대기 zone·디버그 훅·위젯 폴백이 같은 값을 보도록)
+  Future<void> mirrorLegacy(ShipSettings settings);
 
-  /// [offsetMinutes]: 분 단위 UTC 오프셋 (30분 단위)
-  Future<ShipSnapshot> setOffset(int offsetMinutes);
-  Future<ShipSnapshot> reapply();
-  Future<ShipSnapshot> adoptSystemOffset();
-  Future<ShipSnapshot> setSync(bool enabled);
-
-  /// [date] 는 "yyyy-MM-dd". null 이면 디데이 삭제.
-  Future<ShipSnapshot> setDday(String title, String? date);
-
-  /// 위젯 배경 불투명도 0~100 %
-  Future<ShipSnapshot> setWidgetOpacity(int percent);
-  Future<ShipSnapshot> setUseRoot(bool enabled);
+  Future<DeviceInfo> deviceInfo();
+  Future<DeviceInfo> setUseRoot(bool enabled);
 
   Future<String> log();
   Future<void> clearLog();
+  Future<void> appendLog(List<String> lines);
 
   /// Flutter 쪽 예외. DSN이 없거나 debug면 네이티브가 무시한다.
   Future<void> reportError(String message, String? stack);
@@ -36,37 +53,19 @@ class PigeonShipBridge implements ShipBridge {
   final ShipBridgeApi _api;
 
   @override
-  Future<ShipSnapshot> snapshot() async => (await _api.getSnapshot()).toModel();
+  Future<LegacySettings?> readLegacy() async =>
+      (await _api.readLegacyPrefs()).toModel();
 
   @override
-  Future<ShipSnapshot> adjust(int deltaMinutes) async =>
-      (await _api.adjustOffset(deltaMinutes)).toModel();
+  Future<void> mirrorLegacy(ShipSettings settings) =>
+      _api.mirrorLegacyPrefs(settings.toLegacyDto());
 
   @override
-  Future<ShipSnapshot> setOffset(int offsetMinutes) async =>
-      (await _api.setOffset(offsetMinutes)).toModel();
+  Future<DeviceInfo> deviceInfo() async =>
+      (await _api.getDeviceInfo()).toModel();
 
   @override
-  Future<ShipSnapshot> reapply() async => (await _api.reapply()).toModel();
-
-  @override
-  Future<ShipSnapshot> adoptSystemOffset() async =>
-      (await _api.adoptSystemOffset()).toModel();
-
-  @override
-  Future<ShipSnapshot> setSync(bool enabled) async =>
-      (await _api.setSync(enabled)).toModel();
-
-  @override
-  Future<ShipSnapshot> setDday(String title, String? date) async =>
-      (await _api.setDday(title, date)).toModel();
-
-  @override
-  Future<ShipSnapshot> setWidgetOpacity(int percent) async =>
-      (await _api.setWidgetOpacity(percent)).toModel();
-
-  @override
-  Future<ShipSnapshot> setUseRoot(bool enabled) async =>
+  Future<DeviceInfo> setUseRoot(bool enabled) async =>
       (await _api.setUseRoot(enabled)).toModel();
 
   @override
@@ -76,35 +75,46 @@ class PigeonShipBridge implements ShipBridge {
   Future<void> clearLog() => _api.clearLog();
 
   @override
+  Future<void> appendLog(List<String> lines) => _api.appendLog(lines);
+
+  @override
   Future<void> reportError(String message, String? stack) =>
       _api.reportError(message, stack);
 }
 
-extension ShipSnapshotDtoX on ShipSnapshotDto {
-  ShipSnapshot toModel() => ShipSnapshot(
-        offsetMinutes: offsetMinutes,
-        label: label,
-        zoneId: zoneId,
-        systemSupported: systemSupported,
-        ddayTitle: ddayTitle,
-        ddayDate: ddayDate,
-        ddayDays: ddayDays,
-        ddayLabel: ddayLabel,
+extension LegacyPrefsDtoX on LegacyPrefsDto {
+  LegacySettings toModel() => LegacySettings(
+        hasOffset: hasOffset,
+        settings: ShipSettings(
+          shipOffsetMinutes: offsetMinutes,
+          widgetOpacity: widgetOpacity,
+          syncDeviceTz: sync,
+          ddayTitle: ddayTitle,
+          ddayDate: ddayDate ?? '',
+          useRoot: useRoot,
+        ),
+      );
+}
+
+extension ShipSettingsLegacyX on ShipSettings {
+  LegacyPrefsDto toLegacyDto() => LegacyPrefsDto(
+        offsetMinutes: shipOffsetMinutes,
+        hasOffset: true,
+        ddayTitle: hasDday ? ddayTitle : '',
+        ddayDate: hasDday ? ddayDate : null,
         widgetOpacity: widgetOpacity,
-        sync: sync,
+        sync: syncDeviceTz,
         useRoot: useRoot,
-        rootVerified: rootVerified,
-        status: ShipApplyStatus.fromCode(statusState),
-        statusText: statusText,
-        systemZone: systemZone,
-        systemOffsetMinutes: systemOffsetMinutes,
-        autoTimeZone: autoTimeZone,
-        pendingApply: pendingApply,
-        sentryEnabled: sentryEnabled,
+      );
+}
+
+extension DeviceInfoDtoX on DeviceInfoDto {
+  DeviceInfo toModel() => DeviceInfo(
         sdk: sdk,
         release: release,
         device: device,
-        lastOk: lastOk,
-        lastMessage: lastMessage,
+        sentryEnabled: sentryEnabled,
+        useRoot: useRoot,
+        rootVerified: rootVerified,
       );
 }

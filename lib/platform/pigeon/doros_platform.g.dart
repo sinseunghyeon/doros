@@ -242,52 +242,28 @@ class PairingStartDto {
   }
 }
 
-class ShipSnapshotDto {
-  ShipSnapshotDto({
+/// 기존 네이티브 SharedPreferences(`ship_time`) 값. 첫 실행 이전(migration)과 미러에 쓴다.
+class LegacyPrefsDto {
+  LegacyPrefsDto({
     required this.offsetMinutes,
-    required this.label,
-    this.zoneId,
-    required this.systemSupported,
+    required this.hasOffset,
     required this.ddayTitle,
     this.ddayDate,
-    this.ddayDays,
-    this.ddayLabel,
     required this.widgetOpacity,
     required this.sync,
     required this.useRoot,
-    this.rootVerified,
-    required this.statusState,
-    required this.statusText,
-    required this.systemZone,
-    required this.systemOffsetMinutes,
-    required this.autoTimeZone,
-    required this.pendingApply,
-    required this.sentryEnabled,
-    required this.sdk,
-    required this.release,
-    required this.device,
-    this.lastOk,
-    this.lastMessage,
   });
 
-  /// 선박 시간 UTC 오프셋 (분, 30분 단위)
+  /// 선박 시간 UTC 오프셋 (분). 저장된 값이 없으면 기기 오프셋 (기존 Prefs 동작)
   int offsetMinutes;
 
-  String label;
-
-  /// 시스템에 적용할 시간대. 없으면 null (표시 전용)
-  String? zoneId;
-
-  bool systemSupported;
+  /// 저장된 오프셋이 실제로 있었음 (없으면 [offsetMinutes] 는 기기 오프셋)
+  bool hasOffset;
 
   String ddayTitle;
 
   /// "yyyy-MM-dd". 없으면 null
   String? ddayDate;
-
-  int? ddayDays;
-
-  String? ddayLabel;
 
   /// 위젯 배경 불투명도 0~100 %
   int widgetOpacity;
@@ -296,24 +272,42 @@ class ShipSnapshotDto {
 
   bool useRoot;
 
-  bool? rootVerified;
+  Object encode() {
+    return <Object?>[
+      offsetMinutes,
+      hasOffset,
+      ddayTitle,
+      ddayDate,
+      widgetOpacity,
+      sync,
+      useRoot,
+    ];
+  }
 
-  /// 0 none, 1 ok, 2 fail, 3 pending, 4 waiting
-  int statusState;
+  static LegacyPrefsDto decode(Object result) {
+    result as List<Object?>;
+    return LegacyPrefsDto(
+      offsetMinutes: result[0]! as int,
+      hasOffset: result[1]! as bool,
+      ddayTitle: result[2]! as String,
+      ddayDate: result[3] as String?,
+      widgetOpacity: result[4]! as int,
+      sync: result[5]! as bool,
+      useRoot: result[6]! as bool,
+    );
+  }
+}
 
-  String statusText;
-
-  String systemZone;
-
-  int systemOffsetMinutes;
-
-  /// 1 자동, 0 수동, -1 모름
-  int autoTimeZone;
-
-  /// 시스템에 아직 적용하지 못한 변경이 있음
-  bool pendingApply;
-
-  bool sentryEnabled;
+/// 로그·진단 화면에 보이는 기기 정보
+class DeviceInfoDto {
+  DeviceInfoDto({
+    required this.sdk,
+    required this.release,
+    required this.device,
+    required this.sentryEnabled,
+    required this.useRoot,
+    this.rootVerified,
+  });
 
   int sdk;
 
@@ -321,67 +315,33 @@ class ShipSnapshotDto {
 
   String device;
 
-  /// 직전 동작(adjust/setOffset/reapply) 결과. 그 외에는 null
-  bool? lastOk;
+  /// release 이고 Sentry DSN 이 있을 때만 true (M5 에서 Crashlytics 로 교체)
+  bool sentryEnabled;
 
-  String? lastMessage;
+  bool useRoot;
+
+  bool? rootVerified;
 
   Object encode() {
     return <Object?>[
-      offsetMinutes,
-      label,
-      zoneId,
-      systemSupported,
-      ddayTitle,
-      ddayDate,
-      ddayDays,
-      ddayLabel,
-      widgetOpacity,
-      sync,
-      useRoot,
-      rootVerified,
-      statusState,
-      statusText,
-      systemZone,
-      systemOffsetMinutes,
-      autoTimeZone,
-      pendingApply,
-      sentryEnabled,
       sdk,
       release,
       device,
-      lastOk,
-      lastMessage,
+      sentryEnabled,
+      useRoot,
+      rootVerified,
     ];
   }
 
-  static ShipSnapshotDto decode(Object result) {
+  static DeviceInfoDto decode(Object result) {
     result as List<Object?>;
-    return ShipSnapshotDto(
-      offsetMinutes: result[0]! as int,
-      label: result[1]! as String,
-      zoneId: result[2] as String?,
-      systemSupported: result[3]! as bool,
-      ddayTitle: result[4]! as String,
-      ddayDate: result[5] as String?,
-      ddayDays: result[6] as int?,
-      ddayLabel: result[7] as String?,
-      widgetOpacity: result[8]! as int,
-      sync: result[9]! as bool,
-      useRoot: result[10]! as bool,
-      rootVerified: result[11] as bool?,
-      statusState: result[12]! as int,
-      statusText: result[13]! as String,
-      systemZone: result[14]! as String,
-      systemOffsetMinutes: result[15]! as int,
-      autoTimeZone: result[16]! as int,
-      pendingApply: result[17]! as bool,
-      sentryEnabled: result[18]! as bool,
-      sdk: result[19]! as int,
-      release: result[20]! as String,
-      device: result[21]! as String,
-      lastOk: result[22] as bool?,
-      lastMessage: result[23] as String?,
+    return DeviceInfoDto(
+      sdk: result[0]! as int,
+      release: result[1]! as String,
+      device: result[2]! as String,
+      sentryEnabled: result[3]! as bool,
+      useRoot: result[4]! as bool,
+      rootVerified: result[5] as bool?,
     );
   }
 }
@@ -412,8 +372,11 @@ class _PigeonCodec extends StandardMessageCodec {
     }    else if (value is PairingStartDto) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    }    else if (value is ShipSnapshotDto) {
+    }    else if (value is LegacyPrefsDto) {
       buffer.putUint8(135);
+      writeValue(buffer, value.encode());
+    }    else if (value is DeviceInfoDto) {
+      buffer.putUint8(136);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -437,7 +400,9 @@ class _PigeonCodec extends StandardMessageCodec {
       case 134: 
         return PairingStartDto.decode(readValue(buffer)!);
       case 135: 
-        return ShipSnapshotDto.decode(readValue(buffer)!);
+        return LegacyPrefsDto.decode(readValue(buffer)!);
+      case 136: 
+        return DeviceInfoDto.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -835,8 +800,9 @@ class ShipBridgeApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  Future<ShipSnapshotDto> getSnapshot() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.getSnapshot$pigeonVar_messageChannelSuffix';
+  /// 기존 `ship_time` prefs 를 한 번 읽는다 (Dart prefs 에 doros.migrated_v1 이 없을 때만)
+  Future<LegacyPrefsDto> readLegacyPrefs() async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.readLegacyPrefs$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -858,19 +824,21 @@ class ShipBridgeApi {
         message: 'Host platform returned null value for non-null return value.',
       );
     } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
+      return (pigeonVar_replyList[0] as LegacyPrefsDto?)!;
     }
   }
 
-  Future<ShipSnapshotDto> adjustOffset(int deltaMinutes) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.adjustOffset$pigeonVar_messageChannelSuffix';
+  /// Dart 가 원본인 설정을 기존 `ship_time` prefs 에 비춰 둔다.
+  /// crew 네이티브 재연결(적용 대기 zone)·디버그 훅·위젯 폴백이 같은 값을 보도록 하는 이행용.
+  Future<void> mirrorLegacyPrefs(LegacyPrefsDto prefs) async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.mirrorLegacyPrefs$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[deltaMinutes]) as List<Object?>?;
+        await pigeonVar_channel.send(<Object?>[prefs]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
@@ -879,45 +847,13 @@ class ShipBridgeApi {
         message: pigeonVar_replyList[1] as String?,
         details: pigeonVar_replyList[2],
       );
-    } else if (pigeonVar_replyList[0] == null) {
-      throw PlatformException(
-        code: 'null-error',
-        message: 'Host platform returned null value for non-null return value.',
-      );
     } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
+      return;
     }
   }
 
-  Future<ShipSnapshotDto> setOffset(int offsetMinutes) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.setOffset$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[offsetMinutes]) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else if (pigeonVar_replyList[0] == null) {
-      throw PlatformException(
-        code: 'null-error',
-        message: 'Host platform returned null value for non-null return value.',
-      );
-    } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
-    }
-  }
-
-  Future<ShipSnapshotDto> reapply() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.reapply$pigeonVar_messageChannelSuffix';
+  Future<DeviceInfoDto> getDeviceInfo() async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.getDeviceInfo$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
@@ -939,120 +875,11 @@ class ShipBridgeApi {
         message: 'Host platform returned null value for non-null return value.',
       );
     } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
+      return (pigeonVar_replyList[0] as DeviceInfoDto?)!;
     }
   }
 
-  Future<ShipSnapshotDto> adoptSystemOffset() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.adoptSystemOffset$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(null) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else if (pigeonVar_replyList[0] == null) {
-      throw PlatformException(
-        code: 'null-error',
-        message: 'Host platform returned null value for non-null return value.',
-      );
-    } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
-    }
-  }
-
-  Future<ShipSnapshotDto> setSync(bool enabled) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.setSync$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[enabled]) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else if (pigeonVar_replyList[0] == null) {
-      throw PlatformException(
-        code: 'null-error',
-        message: 'Host platform returned null value for non-null return value.',
-      );
-    } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
-    }
-  }
-
-  /// [date] 가 null 이면 디데이 삭제
-  Future<ShipSnapshotDto> setDday(String title, String? date) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.setDday$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[title, date]) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else if (pigeonVar_replyList[0] == null) {
-      throw PlatformException(
-        code: 'null-error',
-        message: 'Host platform returned null value for non-null return value.',
-      );
-    } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
-    }
-  }
-
-  Future<ShipSnapshotDto> setWidgetOpacity(int percent) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.setWidgetOpacity$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[percent]) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else if (pigeonVar_replyList[0] == null) {
-      throw PlatformException(
-        code: 'null-error',
-        message: 'Host platform returned null value for non-null return value.',
-      );
-    } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
-    }
-  }
-
-  Future<ShipSnapshotDto> setUseRoot(bool enabled) async {
+  Future<DeviceInfoDto> setUseRoot(bool enabled) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.setUseRoot$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1075,7 +902,7 @@ class ShipBridgeApi {
         message: 'Host platform returned null value for non-null return value.',
       );
     } else {
-      return (pigeonVar_replyList[0] as ShipSnapshotDto?)!;
+      return (pigeonVar_replyList[0] as DeviceInfoDto?)!;
     }
   }
 
@@ -1115,6 +942,29 @@ class ShipBridgeApi {
     );
     final List<Object?>? pigeonVar_replyList =
         await pigeonVar_channel.send(null) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else {
+      return;
+    }
+  }
+
+  /// Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전)
+  Future<void> appendLog(List<String> lines) async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.appendLog$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(<Object?>[lines]) as List<Object?>?;
     if (pigeonVar_replyList == null) {
       throw _createConnectionError(pigeonVar_channelName);
     } else if (pigeonVar_replyList.length > 1) {
