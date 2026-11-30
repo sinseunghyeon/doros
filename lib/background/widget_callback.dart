@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:home_widget/home_widget.dart';
 
 import '../data/diagnostic_log_repository.dart';
 import '../data/settings_repository.dart';
@@ -58,8 +59,30 @@ Future<ShipActionResult?> handleWidgetUri(
 
 Future<void> _tail = Future.value();
 
+/// 앱 시작 때 위젯 콜백을 등록한다.
+/// - Android: 이전(migration) 뒤에 등록해야 네이티브 위젯이 콜백 경로로 넘어간다
+///   (등록 전에는 기존 Kotlin 경로로 동작).
+/// - iOS 17+: App Group 을 먼저 정하고 등록한다 (`home_widget` 이 콜백 핸들을 App Group
+///   UserDefaults 에 저장). WidgetKit `-1시간`/`+1시간` 버튼의 AppIntent(DorosAdjustIntent) →
+///   `HomeWidgetBackgroundWorker.run` → 같은 [dorosWidgetBackgroundCallback].
+/// 실패해도 앱은 뜬다 (로그만).
+Future<void> registerDorosWidgetCallback({TargetPlatform? platform}) async {
+  if (kIsWeb) return;
+  final p = platform ?? defaultTargetPlatform;
+  if (p != TargetPlatform.android && p != TargetPlatform.iOS) return;
+  try {
+    await ensureHomeWidgetAppGroup(platform: p);
+    await HomeWidget.registerInteractivityCallback(
+        dorosWidgetBackgroundCallback);
+  } catch (e) {
+    debugPrint('위젯 콜백 등록 실패: $e');
+  }
+}
+
 /// `HomeWidget.registerInteractivityCallback` 으로 등록하는 백그라운드 진입점.
-/// Android ± 버튼 → HomeWidgetBackgroundIntent → (별도 isolate) 여기.
+/// - Android ± 버튼 → HomeWidgetBackgroundIntent → (별도 isolate) 여기.
+/// - iOS 17+ `-1시간`/`+1시간` 버튼 → AppIntent(DorosAdjustIntent) →
+///   `HomeWidgetBackgroundWorker.run(url:appGroup:)` → (헤드리스 엔진) 여기. URI 는 같다.
 /// 빠른 연타로 콜백이 겹치면 오프셋을 덮어쓰지 않도록 하나씩 처리한다.
 @pragma('vm:entry-point')
 Future<void> dorosWidgetBackgroundCallback(Uri? uri) {
@@ -72,6 +95,12 @@ Future<void> dorosWidgetBackgroundCallback(Uri? uri) {
 }
 
 Future<void> _handleInBackground(Uri? uri) async {
+  // iOS: 이 isolate 에서도 App Group 을 정해야 saveWidgetData 가 위젯이 읽는 곳에 쓴다
+  try {
+    await ensureHomeWidgetAppGroup();
+  } catch (e) {
+    debugPrint('App Group 설정 실패: $e');
+  }
   final bridge = PigeonShipBridge();
   final settings =
       await SharedPreferencesSettingsRepository.open(legacy: bridge.readLegacy);

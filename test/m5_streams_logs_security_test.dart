@@ -388,10 +388,22 @@ void main() {
 
       const ios = PlatformCapabilities(
           deviceTzControl: false, platform: 'ios', flavor: 'ios');
-      final iosGuide = GuideDevicePlatform(ios, host: host, tzEvents: () {
-        fail('iOS 는 아직 시간대 이벤트 채널이 없다');
+      // M7: iOS 도 네이티브 시간대 이벤트(NSSystemTimeZoneDidChange)를 듣는다
+      final iosGuide =
+          GuideDevicePlatform(ios, host: host, tzEvents: () => tz.stream);
+      final iosGot = <DeviceTz>[];
+      final iosSub = iosGuide.deviceTzChanges.listen(iosGot.add);
+      tz.add(DeviceTzDto(zoneId: 'Asia/Seoul', offsetMinutes: 540));
+      await _settle();
+      expect(iosGot.single.zoneId, 'Asia/Seoul');
+      await iosSub.cancel();
+
+      const other = PlatformCapabilities(
+          deviceTzControl: false, platform: 'web', flavor: 'web');
+      final otherGuide = GuideDevicePlatform(other, host: host, tzEvents: () {
+        fail('android·ios 가 아니면 시간대 이벤트 채널이 없다');
       });
-      expect(await iosGuide.deviceTzChanges.isEmpty, isTrue);
+      expect(await otherGuide.deviceTzChanges.isEmpty, isTrue);
 
       const crewCaps = PlatformCapabilities(
           deviceTzControl: true, platform: 'android', flavor: 'crew');

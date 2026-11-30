@@ -6,20 +6,87 @@ import UIKit
 /// - ShipBridgeApi: M4 잔여 이행용. 설정 원본은 Dart(shared_preferences)라 여기서는
 ///   M3 스텁이 남긴 UserDefaults 값 1회 읽기·미러와 기기 정보만 맡는다.
 ///   진단 로그 원본은 Dart DiagnosticLogRepository (M5)
-/// - DeviceEventsApi(시간대 이벤트): iOS 는 아직 연결하지 않음 (M7). Dart 가 iOS 에서는 구독하지 않는다
-/// - CrewControlApi: 등록하지 않음 (Android crew 전용)
+/// - DeviceEventsApi.deviceTzEvents (M7): NSSystemTimeZoneDidChange · significantTimeChange 때
+///   지금 기기 시간대를 보낸다. Dart 가 듣는 동안에만 알림을 구독한다.
+/// - DeviceEventsApi.controlStatusEvents · CrewControlApi: 등록하지 않음 (Android crew 전용)
+///
+/// 엔진마다(앱 · 위젯 백그라운드 엔진) register 가 따로 불리므로 상태는 인스턴스에 둔다.
 public class DorosPlatformPlugin: NSObject, FlutterPlugin {
-  private static var hostApi: HostDeviceApiImpl?
-  private static var shipApi: ShipBridgeApiImpl?
+  private let hostApi = HostDeviceApiImpl()
+  private let shipApi = ShipBridgeApiImpl()
+  private let tzEvents = DeviceTzEventsHandler()
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let messenger = registrar.messenger()
-    let host = HostDeviceApiImpl()
-    let ship = ShipBridgeApiImpl()
-    hostApi = host
-    shipApi = ship
-    HostDeviceApiSetup.setUp(binaryMessenger: messenger, api: host)
-    ShipBridgeApiSetup.setUp(binaryMessenger: messenger, api: ship)
+    let plugin = DorosPlatformPlugin()
+    HostDeviceApiSetup.setUp(binaryMessenger: messenger, api: plugin.hostApi)
+    ShipBridgeApiSetup.setUp(binaryMessenger: messenger, api: plugin.shipApi)
+    DeviceTzEventsStreamHandler.register(with: messenger, streamHandler: plugin.tzEvents)
+    registrar.publish(plugin)
+  }
+
+  public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    tzEvents.stop()
+  }
+}
+
+/// 지금 기기 시간대 (시스템 시간대 캐시를 비운 뒤 읽는다)
+func currentDeviceTzDto(reset: Bool = false) -> DeviceTzDto {
+  if reset {
+    NSTimeZone.resetSystemTimeZone()
+  }
+  let tz = TimeZone.current
+  return DeviceTzDto(
+    zoneId: tz.identifier,
+    offsetMinutes: Int64(tz.secondsFromGMT() / 60),
+    autoTimeZone: nil
+  )
+}
+
+// MARK: - DeviceEventsApi.deviceTzEvents
+
+/// 시간대가 바뀌면(설정 변경 · 자동 시간대 · 서머타임 전환 · 자정 등 significantTimeChange)
+/// 지금 기기 시간대를 보낸다. 같은 값이 연달아 오면 한 번만 보낸다.
+final class DeviceTzEventsHandler: DeviceTzEventsStreamHandler {
+  private var sink: PigeonEventSink<DeviceTzDto>?
+  private var observers: [NSObjectProtocol] = []
+  private var last: (String, Int64)?
+
+  override func onListen(withArguments arguments: Any?, sink: PigeonEventSink<DeviceTzDto>) {
+    stop()
+    self.sink = sink
+    last = nil
+    let center = NotificationCenter.default
+    let names: [Notification.Name] = [
+      .NSSystemTimeZoneDidChange,
+      UIApplication.significantTimeChangeNotification,
+    ]
+    observers = names.map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+        self?.emit(force: note.name == .NSSystemTimeZoneDidChange)
+      }
+    }
+  }
+
+  override func onCancel(withArguments arguments: Any?) {
+    stop()
+  }
+
+  func stop() {
+    let center = NotificationCenter.default
+    observers.forEach { center.removeObserver($0) }
+    observers = []
+    sink = nil
+    last = nil
+  }
+
+  private func emit(force: Bool) {
+    guard let sink = sink else { return }
+    let dto = currentDeviceTzDto(reset: true)
+    let key = (dto.zoneId, dto.offsetMinutes)
+    if !force, let last = last, last == key { return }
+    last = key
+    sink.success(dto)
   }
 }
 
@@ -31,12 +98,7 @@ final class HostDeviceApiImpl: HostDeviceApi {
   }
 
   func currentDeviceTz() throws -> DeviceTzDto {
-    let tz = TimeZone.current
-    return DeviceTzDto(
-      zoneId: tz.identifier,
-      offsetMinutes: Int64(tz.secondsFromGMT() / 60),
-      autoTimeZone: nil
-    )
+    return currentDeviceTzDto(reset: true)
   }
 
   /// M3 스텁이 UserDefaults 에 남긴 진단 로그를 한 번 넘기고 비운다 (이후 iOS 네이티브는 쓰지 않는다)

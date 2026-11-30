@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:home_widget/home_widget.dart';
 
 import 'app.dart';
 import 'app/providers.dart';
@@ -86,14 +85,6 @@ void main() {
   });
 }
 
-/// 위젯 ± 버튼 → Dart 백그라운드 콜백 (Android). 이전(migration) 뒤에 등록해야
-/// 네이티브 위젯이 콜백 경로로 넘어간다 (등록 전에는 기존 Kotlin 경로로 동작).
-Future<void> _registerWidgetCallback() async {
-  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-  try {
-    await HomeWidget.registerInteractivityCallback(
-        dorosWidgetBackgroundCallback);
-  } catch (e) {
-    debugPrint('위젯 콜백 등록 실패: $e');
-  }
-}
+/// 위젯 ± 버튼 → Dart 백그라운드 콜백 (Android · iOS 17+). 이전(migration) 뒤에 등록해야
+/// Android 네이티브 위젯이 콜백 경로로 넘어간다. 자세한 건 [registerDorosWidgetCallback].
+Future<void> _registerWidgetCallback() => registerDorosWidgetCallback();
