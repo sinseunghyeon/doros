@@ -135,7 +135,14 @@ data class ControlStatusDto (
   val secureSettingsGranted: Boolean,
   val everConnected: Boolean,
   val wirelessDebuggingEnabled: Boolean,
-  val deviceOwner: Boolean
+  val deviceOwner: Boolean,
+  /**
+   * 마지막 적용 결과 (true 성공, false 실패, null 없음·대기·진행 중).
+   * Wi-Fi 복귀 뒤 네이티브가 대기 zone 을 적용했을 때도 이 값으로 알린다.
+   */
+  val lastApplyOk: Boolean? = null,
+  /** 마지막 적용 결과 문구 */
+  val lastApplyMessage: String? = null
 )
  {
   companion object {
@@ -153,7 +160,9 @@ data class ControlStatusDto (
       val everConnected = pigeonVar_list[10] as Boolean
       val wirelessDebuggingEnabled = pigeonVar_list[11] as Boolean
       val deviceOwner = pigeonVar_list[12] as Boolean
-      return ControlStatusDto(phase, supported, via, viaLoopback, message, wifiConnected, pendingZoneId, autoReconnect, noWifiMode, secureSettingsGranted, everConnected, wirelessDebuggingEnabled, deviceOwner)
+      val lastApplyOk = pigeonVar_list[13] as Boolean?
+      val lastApplyMessage = pigeonVar_list[14] as String?
+      return ControlStatusDto(phase, supported, via, viaLoopback, message, wifiConnected, pendingZoneId, autoReconnect, noWifiMode, secureSettingsGranted, everConnected, wirelessDebuggingEnabled, deviceOwner, lastApplyOk, lastApplyMessage)
     }
   }
   fun toList(): List<Any?> {
@@ -171,6 +180,8 @@ data class ControlStatusDto (
       everConnected,
       wirelessDebuggingEnabled,
       deviceOwner,
+      lastApplyOk,
+      lastApplyMessage,
     )
   }
 }
@@ -277,8 +288,6 @@ data class DeviceInfoDto (
   val sdk: Long,
   val release: String,
   val device: String,
-  /** release 이고 Sentry DSN 이 있을 때만 true (M5 에서 Crashlytics 로 교체) */
-  val sentryEnabled: Boolean,
   val useRoot: Boolean,
   val rootVerified: Boolean? = null
 )
@@ -288,10 +297,9 @@ data class DeviceInfoDto (
       val sdk = pigeonVar_list[0] as Long
       val release = pigeonVar_list[1] as String
       val device = pigeonVar_list[2] as String
-      val sentryEnabled = pigeonVar_list[3] as Boolean
-      val useRoot = pigeonVar_list[4] as Boolean
-      val rootVerified = pigeonVar_list[5] as Boolean?
-      return DeviceInfoDto(sdk, release, device, sentryEnabled, useRoot, rootVerified)
+      val useRoot = pigeonVar_list[3] as Boolean
+      val rootVerified = pigeonVar_list[4] as Boolean?
+      return DeviceInfoDto(sdk, release, device, useRoot, rootVerified)
     }
   }
   fun toList(): List<Any?> {
@@ -299,7 +307,6 @@ data class DeviceInfoDto (
       sdk,
       release,
       device,
-      sentryEnabled,
       useRoot,
       rootVerified,
     )
@@ -390,12 +397,19 @@ private open class DorosPlatformPigeonPigeonCodec : StandardMessageCodec() {
   }
 }
 
+val DorosPlatformPigeonPigeonMethodCodec = StandardMethodCodec(DorosPlatformPigeonPigeonCodec());
+
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface HostDeviceApi {
   fun capabilities(): CapabilitiesDto
   fun currentDeviceTz(): DeviceTzDto
   fun openDateSettings()
+  /**
+   * 네이티브(부팅·Wi-Fi·위젯·crew 적용)에서 쌓인 진단 줄을 꺼내고 네이티브 버퍼는 비운다.
+   * Dart(DiagnosticLogRepository)가 원본이다 (M5).
+   */
+  fun drainNativeLog(): List<String>
 
   companion object {
     /** The codec used by HostDeviceApi. */
@@ -452,15 +466,31 @@ interface HostDeviceApi {
           channel.setMessageHandler(null)
         }
       }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.HostDeviceApi.drainNativeLog$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.drainNativeLog())
+            } catch (exception: Throwable) {
+              wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
     }
   }
 }
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface CrewControlApi {
-  /** 현재 연결 상태 (M5에서 controlStatusChanged 이벤트로 대체) */
+  /** 현재 연결 상태 1회 (첫 화면·복귀 때). 이후 변화는 DeviceEventsApi.controlStatusEvents */
   fun status(callback: (Result<ControlStatusDto>) -> Unit)
   fun apply(zoneId: String, budgetMs: Long, callback: (Result<ApplyResultDto>) -> Unit)
   fun connect(callback: (Result<ControlStatusDto>) -> Unit)
+  /** [revokeSecureSettings] 면 끊기 전에 `pm revoke <pkg> WRITE_SECURE_SETTINGS` */
   fun disconnect(revokeSecureSettings: Boolean, callback: (Result<Unit>) -> Unit)
   fun startNotificationPairing(callback: (Result<PairingStartDto>) -> Unit)
   fun discoverPairingPort(callback: (Result<Long?>) -> Unit)
@@ -469,7 +499,6 @@ interface CrewControlApi {
   fun setOptions(autoReconnect: Boolean?, noWifiMode: Boolean?, callback: (Result<Unit>) -> Unit)
   fun openWirelessDebugging()
   fun openDeveloperSettings()
-  fun drainNativeLog(): List<String>
 
   companion object {
     /** The codec used by CrewControlApi. */
@@ -665,24 +694,72 @@ interface CrewControlApi {
           channel.setMessageHandler(null)
         }
       }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.CrewControlApi.drainNativeLog$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.drainNativeLog())
-            } catch (exception: Throwable) {
-              wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
     }
   }
 }
+
+private class PigeonStreamHandler<T>(
+    val wrapper: PigeonEventChannelWrapper<T>
+) : EventChannel.StreamHandler {
+  var pigeonSink: PigeonEventSink<T>? = null
+
+  override fun onListen(p0: Any?, sink: EventChannel.EventSink) {
+    pigeonSink = PigeonEventSink<T>(sink)
+    wrapper.onListen(p0, pigeonSink!!)
+  }
+
+  override fun onCancel(p0: Any?) {
+    pigeonSink = null
+    wrapper.onCancel(p0)
+  }
+}
+
+interface PigeonEventChannelWrapper<T> {
+  open fun onListen(p0: Any?, sink: PigeonEventSink<T>) {}
+
+  open fun onCancel(p0: Any?) {}
+}
+
+class PigeonEventSink<T>(private val sink: EventChannel.EventSink) {
+  fun success(value: T) {
+    sink.success(value)
+  }
+
+  fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+    sink.error(errorCode, errorMessage, errorDetails)
+  }
+  
+  fun endOfStream() { 
+    sink.endOfStream()
+  }
+}
+      
+abstract class DeviceTzEventsStreamHandler : PigeonEventChannelWrapper<DeviceTzDto> {
+  companion object {
+    fun register(messenger: BinaryMessenger, streamHandler: DeviceTzEventsStreamHandler, instanceName: String = "") {
+      var channelName: String = "dev.flutter.pigeon.doros.DeviceEventsApi.deviceTzEvents"
+      if (instanceName.isNotEmpty()) {
+        channelName += ".$instanceName"
+      }
+      val internalStreamHandler = PigeonStreamHandler<DeviceTzDto>(streamHandler)
+      EventChannel(messenger, channelName, DorosPlatformPigeonPigeonMethodCodec).setStreamHandler(internalStreamHandler)
+    }
+  }
+}
+      
+abstract class ControlStatusEventsStreamHandler : PigeonEventChannelWrapper<ControlStatusDto> {
+  companion object {
+    fun register(messenger: BinaryMessenger, streamHandler: ControlStatusEventsStreamHandler, instanceName: String = "") {
+      var channelName: String = "dev.flutter.pigeon.doros.DeviceEventsApi.controlStatusEvents"
+      if (instanceName.isNotEmpty()) {
+        channelName += ".$instanceName"
+      }
+      val internalStreamHandler = PigeonStreamHandler<ControlStatusDto>(streamHandler)
+      EventChannel(messenger, channelName, DorosPlatformPigeonPigeonMethodCodec).setStreamHandler(internalStreamHandler)
+    }
+  }
+}
+      
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface ShipBridgeApi {
   /** 기존 `ship_time` prefs 를 한 번 읽는다 (Dart prefs 에 doros.migrated_v1 이 없을 때만) */
@@ -694,11 +771,6 @@ interface ShipBridgeApi {
   fun mirrorLegacyPrefs(prefs: LegacyPrefsDto)
   fun getDeviceInfo(): DeviceInfoDto
   fun setUseRoot(enabled: Boolean, callback: (Result<DeviceInfoDto>) -> Unit)
-  fun getLog(): String
-  fun clearLog()
-  /** Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전) */
-  fun appendLog(lines: List<String>)
-  fun reportError(message: String, stack: String?)
 
   companion object {
     /** The codec used by ShipBridgeApi. */
@@ -772,74 +844,6 @@ interface ShipBridgeApi {
                 reply.reply(wrapResult(data))
               }
             }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.getLog$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              listOf(api.getLog())
-            } catch (exception: Throwable) {
-              wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.clearLog$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            val wrapped: List<Any?> = try {
-              api.clearLog()
-              listOf(null)
-            } catch (exception: Throwable) {
-              wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.appendLog$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val linesArg = args[0] as List<String>
-            val wrapped: List<Any?> = try {
-              api.appendLog(linesArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              wrapError(exception)
-            }
-            reply.reply(wrapped)
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.doros.ShipBridgeApi.reportError$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val messageArg = args[0] as String
-            val stackArg = args[1] as String?
-            val wrapped: List<Any?> = try {
-              api.reportError(messageArg, stackArg)
-              listOf(null)
-            } catch (exception: Throwable) {
-              wrapError(exception)
-            }
-            reply.reply(wrapped)
           }
         } else {
           channel.setMessageHandler(null)

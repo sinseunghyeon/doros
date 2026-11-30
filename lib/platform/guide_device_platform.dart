@@ -1,13 +1,19 @@
 import 'device_platform.dart';
+import 'crew_device_platform.dart' show deviceTzEventStream;
 import 'pigeon/doros_platform.g.dart';
 import 'pigeon_mappers.dart';
 
 /// Android store · iOS: 기기 시간대를 바꾸지 않고 안내만 한다 (`control == null`).
 class GuideDevicePlatform implements DevicePlatform {
-  GuideDevicePlatform(this.capabilities, {HostDeviceApi? host})
-      : _host = host ?? HostDeviceApi();
+  GuideDevicePlatform(
+    this.capabilities, {
+    HostDeviceApi? host,
+    Stream<DeviceTzDto> Function()? tzEvents,
+  })  : _host = host ?? HostDeviceApi(),
+        _tzEvents = tzEvents ?? deviceTzEvents;
 
   final HostDeviceApi _host;
+  final Stream<DeviceTzDto> Function() _tzEvents;
 
   @override
   final PlatformCapabilities capabilities;
@@ -16,11 +22,17 @@ class GuideDevicePlatform implements DevicePlatform {
   Future<DeviceTz> currentDeviceTz() async =>
       (await _host.currentDeviceTz()).toModel();
 
+  /// Android 는 네이티브 시간대 이벤트. iOS 는 M7 전까지 이벤트가 없어 앱 복귀 때 다시 읽는다.
   @override
-  Stream<DeviceTz> get deviceTzChanges => const Stream.empty();
+  Stream<DeviceTz> get deviceTzChanges => capabilities.platform == 'android'
+      ? deviceTzEventStream(_tzEvents)
+      : const Stream.empty();
 
   @override
   Future<void> openDateSettings() => _host.openDateSettings();
+
+  @override
+  Future<List<String>> drainNativeLog() => _host.drainNativeLog();
 
   @override
   DeviceTzControl? get control => null;

@@ -2,9 +2,11 @@ import Flutter
 import UIKit
 
 /// 도로스 iOS 플러그인. iOS 는 기기 시간대를 바꿀 수 없어 항상 안내(Guide) 모드다.
-/// - HostDeviceApi: 기기 시간대 읽기 + 설정 앱 열기
+/// - HostDeviceApi: 기기 시간대 읽기 + 설정 앱 열기 + 예전 네이티브 로그를 Dart 로 넘기기(drainNativeLog)
 /// - ShipBridgeApi: M4 잔여 이행용. 설정 원본은 Dart(shared_preferences)라 여기서는
-///   M3 스텁이 남긴 UserDefaults 값 1회 읽기·미러, 기기 정보, 진단 로그만 맡는다
+///   M3 스텁이 남긴 UserDefaults 값 1회 읽기·미러와 기기 정보만 맡는다.
+///   진단 로그 원본은 Dart DiagnosticLogRepository (M5)
+/// - DeviceEventsApi(시간대 이벤트): iOS 는 아직 연결하지 않음 (M7). Dart 가 iOS 에서는 구독하지 않는다
 /// - CrewControlApi: 등록하지 않음 (Android crew 전용)
 public class DorosPlatformPlugin: NSObject, FlutterPlugin {
   private static var hostApi: HostDeviceApiImpl?
@@ -37,6 +39,17 @@ final class HostDeviceApiImpl: HostDeviceApi {
     )
   }
 
+  /// M3 스텁이 UserDefaults 에 남긴 진단 로그를 한 번 넘기고 비운다 (이후 iOS 네이티브는 쓰지 않는다)
+  func drainNativeLog() throws -> [String] {
+    let defaults = UserDefaults.standard
+    let key = "doros.log"
+    let lines = (defaults.string(forKey: key) ?? "")
+      .split(separator: "\n", omittingEmptySubsequences: true)
+      .map(String.init)
+    defaults.removeObject(forKey: key)
+    return lines
+  }
+
   func openDateSettings() throws {
     // iOS 는 날짜와 시간 화면을 직접 열 수 없어 앱 설정 화면까지만 연다.
     guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
@@ -53,7 +66,6 @@ final class ShipBridgeApiImpl: ShipBridgeApi {
   private static let minOffset = -12 * 60
   private static let maxOffset = 14 * 60
   private static let step = 30
-  private static let maxLogLines = 400
 
   /// M3 iOS 스텁이 쓰던 키 (Dart prefs 이전의 원본)
   private enum Key {
@@ -62,7 +74,6 @@ final class ShipBridgeApiImpl: ShipBridgeApi {
     static let ddayDate = "doros.dday_date"
     static let opacity = "doros.widget_opacity"
     static let sync = "doros.sync"
-    static let log = "doros.log"
   }
 
   func readLegacyPrefs() throws -> LegacyPrefsDto {
@@ -108,37 +119,12 @@ final class ShipBridgeApiImpl: ShipBridgeApi {
     completion(.success(deviceInfo()))
   }
 
-  func getLog() throws -> String {
-    return defaults.string(forKey: Key.log) ?? ""
-  }
-
-  func clearLog() throws {
-    defaults.removeObject(forKey: Key.log)
-  }
-
-  func appendLog(lines: [String]) throws {
-    if lines.isEmpty { return }
-    let fmt = DateFormatter()
-    fmt.locale = Locale(identifier: "en_US_POSIX")
-    fmt.dateFormat = "MM-dd HH:mm:ss"
-    let prev = (defaults.string(forKey: Key.log) ?? "")
-      .split(separator: "\n", omittingEmptySubsequences: true)
-      .map(String.init)
-    let merged = (prev + ["─── \(fmt.string(from: Date())) ───"] + lines).suffix(Self.maxLogLines)
-    defaults.set(merged.joined(separator: "\n"), forKey: Key.log)
-  }
-
-  func reportError(message: String, stack: String?) throws {
-    NSLog("[doros] %@", message)
-  }
-
   private func deviceInfo() -> DeviceInfoDto {
     let device = UIDevice.current
     return DeviceInfoDto(
       sdk: 0,
       release: device.systemVersion,
       device: device.model,
-      sentryEnabled: false,
       useRoot: false,
       rootVerified: nil
     )

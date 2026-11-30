@@ -1,10 +1,16 @@
-import java.util.Properties
-
 plugins {
     id("com.android.application")
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Crashlytics (M5). google-services.json 이 있을 때만 플러그인을 붙인다.
+// 없으면 Firebase 초기화가 실패해 Dart CrashReporter 가 조용히 no-op 이 된다.
+// json 에는 com.sinseunghyeon.doros 와 com.sinseunghyeon.doros.crew 두 client 가 모두 있어야 한다.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
 }
 
 android {
@@ -28,12 +34,6 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-
-        // android/local.properties 의 sentry.dsn (git 제외). 비어 있으면 전송하지 않는다.
-        val sentryDsn = sentryDsnFromLocalProperties()
-        buildConfigField("String", "SENTRY_DSN", "\"${sentryDsn.escapeForBuildConfig()}\"")
-        manifestPlaceholders["sentryDsn"] = sentryDsn
-        manifestPlaceholders["sentryAutoInit"] = if (sentryDsn.isEmpty()) "false" else "true"
     }
 
     flavorDimensions += "dist"
@@ -64,22 +64,9 @@ kotlin {
 }
 
 dependencies {
-    // 진단 로그·미처리 예외. 위젯 프로세스에서도 초기화되도록 네이티브 SDK.
-    implementation("io.sentry:sentry-android:8.65.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
-
-/** android/local.properties (SDK 경로와 함께 두는 로컬 파일). 없으면 빈 문자열. */
-fun sentryDsnFromLocalProperties(): String {
-    val file = rootProject.file("local.properties")
-    if (!file.exists()) return ""
-    val props = Properties()
-    file.inputStream().use { props.load(it) }
-    return (props.getProperty("sentry.dsn") ?: "").trim()
-}
-
-fun String.escapeForBuildConfig(): String = replace("\\", "\\\\").replace("\"", "\\\"")
 
 flutter {
     source = "../.."

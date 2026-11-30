@@ -8,7 +8,6 @@ final class DeviceInfo {
     this.sdk = 0,
     this.release = '',
     this.device = '',
-    this.sentryEnabled = false,
     this.useRoot = false,
     this.rootVerified,
   });
@@ -16,17 +15,15 @@ final class DeviceInfo {
   final int sdk;
   final String release;
   final String device;
-
-  /// release + Sentry DSN 이 있을 때만 진단 로그를 개발자에게 보낸다 (M5 에서 Crashlytics)
-  final bool sentryEnabled;
   final bool useRoot;
   final bool? rootVerified;
 }
 
 /// M4 잔여 이행용 브리지. 설정·오프셋·디데이·위젯 상태의 원본은 Dart
 /// ([SettingsRepository] + `WidgetBridge`)로 옮겨졌고, 여기 남은 것은
-/// 기존 `ship_time` prefs 1회 읽기·미러, 기기 정보, 루트 옵션, 진단 로그뿐이다.
-/// M5(로그 Dart화)·M6(죽은 Kotlin 삭제)에서 없앤다.
+/// 기존 `ship_time` prefs 1회 읽기·미러, 기기 정보, 루트 옵션뿐이다.
+/// 진단 로그는 M5 에서 Dart(`DiagnosticLogRepository`)로, 오류 보고는 `CrashReporter`(Crashlytics)로 옮겼다.
+/// M6(죽은 Kotlin 삭제)에서 없앤다.
 abstract class ShipBridge {
   /// 기존 네이티브 prefs (첫 실행 이전용)
   Future<LegacySettings?> readLegacy();
@@ -37,13 +34,6 @@ abstract class ShipBridge {
 
   Future<DeviceInfo> deviceInfo();
   Future<DeviceInfo> setUseRoot(bool enabled);
-
-  Future<String> log();
-  Future<void> clearLog();
-  Future<void> appendLog(List<String> lines);
-
-  /// Flutter 쪽 예외. DSN이 없거나 debug면 네이티브가 무시한다.
-  Future<void> reportError(String message, String? stack);
 }
 
 /// Pigeon [ShipBridgeApi] 구현
@@ -67,19 +57,6 @@ class PigeonShipBridge implements ShipBridge {
   @override
   Future<DeviceInfo> setUseRoot(bool enabled) async =>
       (await _api.setUseRoot(enabled)).toModel();
-
-  @override
-  Future<String> log() => _api.getLog();
-
-  @override
-  Future<void> clearLog() => _api.clearLog();
-
-  @override
-  Future<void> appendLog(List<String> lines) => _api.appendLog(lines);
-
-  @override
-  Future<void> reportError(String message, String? stack) =>
-      _api.reportError(message, stack);
 }
 
 extension LegacyPrefsDtoX on LegacyPrefsDto {
@@ -113,7 +90,6 @@ extension DeviceInfoDtoX on DeviceInfoDto {
         sdk: sdk,
         release: release,
         device: device,
-        sentryEnabled: sentryEnabled,
         useRoot: useRoot,
         rootVerified: rootVerified,
       );

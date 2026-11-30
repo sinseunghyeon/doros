@@ -9,8 +9,9 @@ import android.os.Build
  * 선박 시간 오프셋·디데이·위젯 불투명도·동기화 설정과 적용 순서는 이제 Dart 가 원본이다
  * (SettingsRepository + WidgetBridge + DevicePlatform.control.apply). 여기 남은 것은
  * - 기존 `ship_time` prefs 1회 읽기(이전)와 미러 (crew 네이티브 재연결·디버그 훅·위젯 폴백용)
- * - 기기 정보, 루트 옵션, 진단 로그
- * 뿐이며 M5(로그 Dart화)·M6(죽은 Kotlin 삭제)에서 없앤다.
+ * - 기기 정보, 루트 옵션
+ * 뿐이며 M6(죽은 Kotlin 삭제)에서 없앤다. 진단 로그는 M5 에서 Dart 로 옮겼다 (HostDeviceApi.drainNativeLog).
+ * 오류 보고(Sentry)는 M5 에서 없앴다 — Dart CrashReporter(Crashlytics).
  */
 class ShipBridgeApiImpl(
     private val ctx: Context,
@@ -41,21 +42,6 @@ class ShipBridgeApiImpl(
             deviceInfo(ctx)
         }
 
-    override fun getLog(): String = Prefs(ctx).log
-
-    override fun clearLog() {
-        Prefs(ctx).clearLog()
-    }
-
-    override fun appendLog(lines: List<String>) {
-        if (lines.isNotEmpty()) Prefs(ctx).appendLog(lines)
-    }
-
-    override fun reportError(message: String, stack: String?) {
-        val text = if (stack.isNullOrBlank()) message else "$message\n$stack"
-        DorosPlatformHooks.reportFailure(text)
-    }
-
     companion object {
         private const val K_OFFSET_MIN = "offset_min"
         private const val K_OFFSET_HOURS = "offset"
@@ -79,7 +65,6 @@ class ShipBridgeApiImpl(
             sdk = Build.VERSION.SDK_INT.toLong(),
             release = Build.VERSION.RELEASE ?: "",
             device = "${Build.MANUFACTURER} ${Build.MODEL}",
-            sentryEnabled = DorosPlatformHooks.sentryEnabled(),
             useRoot = Prefs(ctx).useRoot,
             rootVerified = FlavorBridge.rootVerified(),
         )

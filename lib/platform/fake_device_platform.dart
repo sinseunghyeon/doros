@@ -63,6 +63,10 @@ class FakeDevicePlatform implements DevicePlatform {
   final _tzChanges = StreamController<DeviceTz>.broadcast();
   int openDateSettingsCalls = 0;
 
+  /// 네이티브 진단 버퍼 흉내 ([drainNativeLog] 가 꺼내고 비운다)
+  final List<String> nativeLog = [];
+  int drainCalls = 0;
+
   /// 테스트에서 기기 시간대가 바뀐 것처럼 만든다
   void setDeviceTz(DeviceTz tz) {
     _deviceTz = tz;
@@ -77,6 +81,14 @@ class FakeDevicePlatform implements DevicePlatform {
 
   @override
   Future<void> openDateSettings() async => openDateSettingsCalls++;
+
+  @override
+  Future<List<String>> drainNativeLog() async {
+    drainCalls++;
+    final out = List.of(nativeLog);
+    nativeLog.clear();
+    return out;
+  }
 }
 
 /// 테스트용 [DeviceTzControl]. 호출을 [calls] 에 기록한다.
@@ -95,7 +107,6 @@ class FakeDeviceTzControl implements DeviceTzControl {
   PairingStart pairingStart;
   int? pairingPort;
   final List<String> calls = [];
-  final List<String> nativeLog = [];
 
   /// 적용에 성공했을 때 (FakeDevicePlatform.crew 가 기기 시간대를 바꾼다)
   void Function(String zoneId)? onApplied;
@@ -105,6 +116,9 @@ class FakeDeviceTzControl implements DeviceTzControl {
   final _status = StreamController<ControlStatus>.broadcast();
 
   ControlStatus get current => _current;
+
+  /// 네이티브가 이벤트를 보낸 것처럼 (예: 백그라운드에서 대기 zone 적용, Wi-Fi 복귀 재연결)
+  void pushStatus(ControlStatus s) => _set(s);
 
   ControlStatus _set(ControlStatus s) {
     _current = s;
@@ -146,7 +160,14 @@ class FakeDeviceTzControl implements DeviceTzControl {
   @override
   Future<void> disconnect({bool revokeSecureSettings = false}) async {
     calls.add('disconnect:$revokeSecureSettings');
-    _set(const ControlStatus(phase: ControlPhase.idle));
+    _set(ControlStatus(
+      phase: ControlPhase.idle,
+      autoReconnect: _current.autoReconnect,
+      noWifiMode: _current.noWifiMode,
+      everConnected: _current.everConnected,
+      secureSettingsGranted:
+          revokeSecureSettings ? false : _current.secureSettingsGranted,
+    ));
   }
 
   @override
@@ -184,15 +205,11 @@ class FakeDeviceTzControl implements DeviceTzControl {
   @override
   Future<void> openDeveloperSettings() async =>
       calls.add('openDeveloperSettings');
-
-  @override
-  Future<List<String>> drainNativeLog() async => List.of(nativeLog);
 }
 
 /// 테스트용 [ShipBridge] (M4 잔여 이행용 브리지). 호출을 [calls] 에 기록한다.
 class FakeShipBridge implements ShipBridge {
   FakeShipBridge({
-    this.logText = '',
     this.legacy,
     this.info = const DeviceInfo(
       sdk: 34,
@@ -200,8 +217,6 @@ class FakeShipBridge implements ShipBridge {
       device: 'Google Pixel 8',
     ),
   });
-
-  String logText;
 
   /// [readLegacy] 가 돌려줄 기존 네이티브 값 (null 이면 이전할 값 없음)
   LegacySettings? legacy;
@@ -211,9 +226,7 @@ class FakeShipBridge implements ShipBridge {
 
   DeviceInfo info;
   final List<String> calls = [];
-  final List<String> reportedErrors = [];
   final List<ShipSettings> mirrored = [];
-  final List<String> appended = [];
 
   @override
   Future<LegacySettings?> readLegacy() async {
@@ -242,29 +255,9 @@ class FakeShipBridge implements ShipBridge {
       sdk: info.sdk,
       release: info.release,
       device: info.device,
-      sentryEnabled: info.sentryEnabled,
       useRoot: enabled,
       rootVerified: enabled ? true : null,
     );
     return info;
   }
-
-  @override
-  Future<String> log() async => logText;
-
-  @override
-  Future<void> clearLog() async {
-    calls.add('clearLog');
-    logText = '';
-  }
-
-  @override
-  Future<void> appendLog(List<String> lines) async {
-    appended.addAll(lines);
-    logText = [logText, ...lines].where((l) => l.isNotEmpty).join('\n');
-  }
-
-  @override
-  Future<void> reportError(String message, String? stack) async =>
-      reportedErrors.add(message);
 }

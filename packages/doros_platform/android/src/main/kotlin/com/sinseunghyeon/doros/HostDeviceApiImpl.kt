@@ -16,15 +16,7 @@ class HostDeviceApiImpl(
         flavor = FlavorBridge.flavorName,
     )
 
-    override fun currentDeviceTz(): DeviceTzDto {
-        val zone = SysTz.current()
-        val auto = DeviceSettings.autoTimeZone(ctx)
-        return DeviceTzDto(
-            zoneId = zone,
-            offsetMinutes = ((Zones.offsetMsOf(zone) ?: 0) / 60_000).toLong(),
-            autoTimeZone = if (auto < 0) null else auto.toLong(),
-        )
-    }
+    override fun currentDeviceTz(): DeviceTzDto = deviceTz(ctx)
 
     override fun openDateSettings() {
         val act = host.activity
@@ -33,6 +25,22 @@ class HostDeviceApiImpl(
             act.startActivity(intent)
         } else {
             ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    /** 네이티브 진단 버퍼를 꺼내고 비운다. 원본 로그는 Dart(DiagnosticLogRepository) */
+    override fun drainNativeLog(): List<String> = Prefs(ctx).drainLog()
+
+    companion object {
+        /** 지금 기기 시간대 (HostDeviceApi.currentDeviceTz 와 시간대 이벤트가 같이 쓴다) */
+        fun deviceTz(ctx: Context): DeviceTzDto {
+            val zone = SysTz.current()
+            val auto = DeviceSettings.autoTimeZone(ctx)
+            return DeviceTzDto(
+                zoneId = zone,
+                offsetMinutes = ((Zones.offsetMsOf(zone) ?: 0) / 60_000).toLong(),
+                autoTimeZone = if (auto < 0) null else auto.toLong(),
+            )
         }
     }
 }

@@ -13,6 +13,7 @@ class SettingsUiState {
     required this.control,
     required this.hasControl,
     required this.busy,
+    this.wifiConnected,
   });
 
   final ShipSnapshot? snapshot;
@@ -23,6 +24,12 @@ class SettingsUiState {
   /// crew 처럼 기기 시간대 제어가 있는 빌드
   final bool hasControl;
   final bool busy;
+
+  /// 화면용 Wi-Fi 연결 여부 (`connectivity_plus` 스트림). 아직 모르면 null → crew 상태 값을 쓴다
+  final bool? wifiConnected;
+
+  /// 상태 줄에 쓸 Wi-Fi 여부
+  bool get wifiShown => wifiConnected ?? control.wifiConnected;
 
   /// 연결·페어링 버튼을 누를 수 있음
   bool get canUseControl => hasControl && !busy && control.supported;
@@ -43,6 +50,7 @@ class SettingsViewModel extends AutoDisposeNotifier<SettingsUiState> {
     _platform = ref.watch(devicePlatformProvider);
     final ship = ref.watch(shipStateProvider);
     final hasControl = _platform.control != null;
+    final wifi = ref.watch(wifiConnectedProvider).valueOrNull;
     return SettingsUiState(
       snapshot: ship.snapshot,
       control: ship.control ??
@@ -51,6 +59,7 @@ class SettingsViewModel extends AutoDisposeNotifier<SettingsUiState> {
               : ControlStatus.unsupported),
       hasControl: hasControl,
       busy: ship.busy,
+      wifiConnected: wifi,
     );
   }
 
@@ -133,11 +142,19 @@ class SettingsViewModel extends AutoDisposeNotifier<SettingsUiState> {
     });
   }
 
-  Future<void> disconnect() async {
+  /// 연결 해제. [revokeSecureSettings] 면 끊기 전에 WRITE_SECURE_SETTINGS 를 회수한다 (`pm revoke`)
+  Future<void> disconnect({bool revokeSecureSettings = false}) async {
     final control = _control;
     if (control == null) return;
-    await _ship.runRaw(() => control.disconnect());
+    await _ship.runRaw(() =>
+        control.disconnect(revokeSecureSettings: revokeSecureSettings));
+    if (revokeSecureSettings) {
+      _toast('연결을 끊고 보안 설정 권한을 돌려줬어요');
+    }
   }
+
+  /// 켤 때는 화면이 먼저 경고 다이얼로그로 확인한다 ([needsNoWifiWarning])
+  static bool needsNoWifiWarning(bool enabled) => enabled;
 
   Future<void> setNoWifiMode(bool enabled) async {
     final control = _control;

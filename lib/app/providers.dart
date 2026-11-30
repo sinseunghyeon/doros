@@ -1,10 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../data/diagnostic_log_repository.dart';
 import '../data/settings_repository.dart';
 import '../features/watch/application/ship_time_service.dart';
 import '../platform/device_platform.dart';
 import '../platform/ship_bridge.dart';
 import '../platform/widget_bridge.dart';
+import '../platform/wifi_status.dart';
 import 'ship_state.dart';
 
 export 'ship_state.dart';
@@ -30,7 +32,20 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
 final widgetBridgeProvider =
     Provider<WidgetBridge>((ref) => const NoopWidgetBridge());
 
-/// 잔여 이행용 네이티브 브리지 (기존 prefs 미러·기기 정보·로그). M5/M6 에서 제거
+/// 진단 로그 (M5: 원본은 Dart, 이 기기에만). `main.dart` 가 SharedPreferences 구현으로 override 한다.
+final diagnosticLogRepositoryProvider = Provider<DiagnosticLogRepository>(
+    (ref) => InMemoryDiagnosticLogRepository());
+
+/// 화면용 Wi-Fi 상태 소스 (`connectivity_plus`). 테스트에서 Fake 로 override 한다.
+final wifiStatusSourceProvider =
+    Provider<WifiStatusSource>((ref) => ConnectivityWifiStatusSource());
+
+/// 화면용 Wi-Fi 연결 여부 (M5: 폴링 대신 `connectivity_plus` 스트림).
+/// crew 네이티브의 백그라운드 적용 판단은 `WirelessAdb.wifiConnected` 그대로.
+final wifiConnectedProvider = StreamProvider.autoDispose<bool>(
+    (ref) => ref.watch(wifiStatusSourceProvider).watch());
+
+/// 잔여 이행용 네이티브 브리지 (기존 prefs 미러·기기 정보). M6 에서 제거
 final shipBridgeProvider = Provider<ShipBridge>((ref) => PigeonShipBridge());
 
 /// 현재 시각 (epoch ms). 테스트에서 고정한다
@@ -44,6 +59,7 @@ final shipTimeServiceProvider = Provider<ShipTimeService>(
     widgets: ref.watch(widgetBridgeProvider),
     platform: ref.watch(devicePlatformProvider),
     bridge: ref.watch(shipBridgeProvider),
+    log: ref.watch(diagnosticLogRepositoryProvider),
     nowMs: ref.watch(nowMsProvider),
   ),
 );

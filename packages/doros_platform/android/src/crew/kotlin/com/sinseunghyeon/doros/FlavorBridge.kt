@@ -19,10 +19,13 @@ object FlavorBridge {
     /** crew 만 CrewControlApi 를 등록한다 */
     fun registerCrewApi(messenger: BinaryMessenger, ctx: Context, host: PlatformHost) {
         CrewControlApi.setUp(messenger, CrewControlApiImpl(ctx.applicationContext, host))
+        // crew 상태 이벤트 (M5): 연결·대기·결과가 바뀔 때 DeviceEvents 가 이 함수로 상태를 만든다
+        DeviceEvents.crewStatus = { c -> CrewControlApiImpl.statusDto(c, null) }
     }
 
     fun unregisterCrewApi(messenger: BinaryMessenger) {
         CrewControlApi.setUp(messenger, null)
+        DeviceEvents.crewStatus = null
     }
 
     fun rootVerified(): Boolean? = RootPriv.verified
@@ -62,8 +65,10 @@ object FlavorBridge {
         return mapOf("adbConnectOk" to ok, "adbError" to AdbPriv.lastError)
     }
 
-    fun adbDisconnect() {
-        AdbPriv.disconnect()
+    fun adbDisconnect(ctx: Context, revokeSecureSettings: Boolean) {
+        AdbPriv.init(ctx)
+        val notes = AdbPriv.disconnect(revokeSecureSettings)
+        if (notes.isNotEmpty()) Prefs(ctx).appendLog(listOf("연결 해제") + notes)
     }
 
     fun adbDiscoverPairingPort(ctx: Context): Int? {

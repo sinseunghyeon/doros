@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../data/diagnostic_log_repository.dart';
 import '../data/settings_repository.dart';
 import '../features/watch/application/ship_time_service.dart';
 import '../platform/device_platform.dart';
@@ -36,6 +37,7 @@ Future<ShipActionResult?> handleWidgetUri(
   required WidgetBridge widgets,
   required DevicePlatform platform,
   ShipBridge? bridge,
+  DiagnosticLogRepository? log,
   int Function()? nowMs,
 }) async {
   final delta = parseWidgetAdjustDelta(uri);
@@ -47,6 +49,7 @@ Future<ShipActionResult?> handleWidgetUri(
     widgets: widgets,
     platform: platform,
     bridge: bridge,
+    log: log,
     nowMs: nowMs,
     applyBudget: kWidgetApplyBudget,
   );
@@ -73,11 +76,17 @@ Future<void> _handleInBackground(Uri? uri) async {
   final settings =
       await SharedPreferencesSettingsRepository.open(legacy: bridge.readLegacy);
   final platform = await createDevicePlatform();
+  // 앱이 복귀할 때 reload 로 이 줄들을 읽는다 (같은 prefs 키)
+  DiagnosticLogRepository? log;
+  try {
+    log = await SharedPreferencesDiagnosticLogRepository.open();
+  } catch (_) {}
   await handleWidgetUri(
     uri,
     settings: settings,
     widgets: const HomeWidgetBridge(),
     platform: platform,
     bridge: bridge,
+    log: log,
   );
 }

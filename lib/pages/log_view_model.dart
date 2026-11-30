@@ -24,8 +24,6 @@ class LogUiState {
     return l.length > maxShown ? l.sublist(l.length - maxShown) : l;
   }
 
-  bool get sentryEnabled => snapshot?.sentryEnabled == true;
-
   /// 복사할 때 앞에 붙이는 기기 정보 한 줄
   String get copyHeader {
     final s = snapshot;
@@ -35,7 +33,8 @@ class LogUiState {
   }
 }
 
-/// 기록 탭 ViewModel
+/// 기록 탭 ViewModel. 로그 원본은 Dart `DiagnosticLogRepository` (M5) —
+/// `ShipControllerNotifier` 가 저장소 변경 스트림과 네이티브 버퍼(drainNativeLog)를 합쳐 둔다.
 class LogViewModel extends AutoDisposeNotifier<LogUiState> {
   late ShipControllerNotifier _ship;
 
@@ -46,6 +45,7 @@ class LogViewModel extends AutoDisposeNotifier<LogUiState> {
     return LogUiState(log: ship.log, snapshot: ship.snapshot);
   }
 
+  /// Dart 로그와 아직 꺼내지 않은 네이티브 버퍼를 함께 지운다
   Future<void> clear() => _ship.clearLog();
 
   Future<void> copy() async {

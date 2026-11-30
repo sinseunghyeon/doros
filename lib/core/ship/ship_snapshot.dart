@@ -37,7 +37,6 @@ final class ShipSnapshot {
     this.systemOffsetMinutes = 0,
     this.autoTimeZone = -1,
     this.pendingApply = false,
-    this.sentryEnabled = false,
     this.sdk = 0,
     this.release = '',
     this.device = '',
@@ -83,8 +82,6 @@ final class ShipSnapshot {
   /// 시스템에 아직 적용하지 못한 변경이 있음 (연결되면 자동 적용)
   final bool pendingApply;
 
-  /// release 이고 Sentry DSN 이 있을 때만 진단 로그를 개발자에게 보낸다
-  final bool sentryEnabled;
   final int sdk;
   final String release;
   final String device;
@@ -115,7 +112,6 @@ final class ShipSnapshot {
     OffsetMinutes? systemOffsetMinutes,
     int? autoTimeZone,
     bool? pendingApply,
-    bool? sentryEnabled,
     int? sdk,
     String? release,
     String? device,
@@ -142,7 +138,6 @@ final class ShipSnapshot {
         systemOffsetMinutes: systemOffsetMinutes ?? this.systemOffsetMinutes,
         autoTimeZone: autoTimeZone ?? this.autoTimeZone,
         pendingApply: pendingApply ?? this.pendingApply,
-        sentryEnabled: sentryEnabled ?? this.sentryEnabled,
         sdk: sdk ?? this.sdk,
         release: release ?? this.release,
         device: device ?? this.device,

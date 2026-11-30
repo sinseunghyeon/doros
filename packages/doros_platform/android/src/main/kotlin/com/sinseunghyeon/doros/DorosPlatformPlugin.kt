@@ -14,7 +14,8 @@ import java.util.concurrent.Executors
 
 /**
  * 도로스 로컬 플러그인. Pigeon API 를 등록한다.
- * - HostDeviceApi, ShipBridgeApi(M4 잔여 이행용: 이전·미러·기기 정보·로그): 모든 flavor
+ * - HostDeviceApi, ShipBridgeApi(M4 잔여 이행용: 이전·미러·기기 정보): 모든 flavor
+ * - DeviceEventsApi(EventChannel, M5): 시간대 이벤트는 모든 flavor, crew 상태 이벤트는 crew 만 보낸다
  * - CrewControlApi: FlavorBridge.registerCrewApi 가 맡는다 (crew 만 등록, store 는 아무것도 안 함)
  */
 class DorosPlatformPlugin :
@@ -38,6 +39,7 @@ class DorosPlatformPlugin :
         val m: BinaryMessenger = binding.binaryMessenger
         HostDeviceApi.setUp(m, HostDeviceApiImpl(ctx, this))
         ShipBridgeApi.setUp(m, ShipBridgeApiImpl(ctx, this))
+        DeviceEvents.register(m, ctx)
         FlavorBridge.registerCrewApi(m, ctx, this)
     }
 
@@ -45,6 +47,7 @@ class DorosPlatformPlugin :
         val m = binding.binaryMessenger
         HostDeviceApi.setUp(m, null)
         ShipBridgeApi.setUp(m, null)
+        DeviceEvents.unregister(m)
         FlavorBridge.unregisterCrewApi(m)
         permissionHandler = null
     }
