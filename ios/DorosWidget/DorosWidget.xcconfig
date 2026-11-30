@@ -1,0 +1,6 @@
+// DorosWidgetExtension 기본 설정.
+// 앱(Runner)과 같은 버전(FLUTTER_BUILD_NAME / FLUTTER_BUILD_NUMBER)을 쓰도록 Flutter 가 만든 값을 읽는다.
+// (Generated.xcconfig 는 flutter pub get / flutter build 가 만든다. 없을 때를 위한 기본값을 먼저 둔다)
+FLUTTER_BUILD_NAME = 1.0.0
+FLUTTER_BUILD_NUMBER = 1
+#include? "../Flutter/Generated.xcconfig"

@@ -52,7 +52,8 @@ packages/doros_platform/               로컬 플러그인 (Pigeon 구현)
                          AdbPriv·ShipAdbManager(ADB), WirelessAdb(Boot·Wi-Fi·KeepAlive), PairingService,
                          Priv/RootPriv(루트), ShipAdminReceiver + res/xml/device_admin.xml(Device Owner), CrewPrefs
   android/src/store/     store: FlavorBridge 빈 훅뿐 (ADB·보안 설정 권한·Sentry 없음)
-  ios/Classes/           Swift 플러그인 (iOS 네이티브는 진행 중)
+  ios/Classes/           Swift 플러그인: HostDeviceApi(시간대·설정 열기) + 시간대 이벤트(NSSystemTimeZoneDidChange)
+ios/DorosWidget/                       WidgetKit 확장 (iOS 17+): 작게·중간(±1시간 버튼)·잠금화면, App Group 스냅샷을 그리기만
 android/app/src/main/.../ShipTimeWidget.kt   위젯 Provider: Dart 스냅샷을 RemoteViews 로 그리기 + 자정 갱신
 android/app/src/crewDebug/.../DebugCommandReceiver.kt   crew debug 전용 에뮬레이터 테스트 훅
 integration_test/                      기기에서 도는 Flutter 통합 테스트
@@ -162,7 +163,7 @@ bash tool/check_store_apk.sh                                 # store APK 에 ADB
 SKIP_CONNECT=1 tool/emulator_test.sh                         # 에뮬레이터 API 33·35 시간대 시나리오
 ```
 
-### iOS (진행 중)
+### iOS (17.0 이상)
 
 ```bash
 flutter build ios --debug --no-codesign      # 기기용 빌드 확인
@@ -170,7 +171,11 @@ flutter run -d "iPhone 15 Pro"               # 시뮬레이터 실행
 ```
 
 - `flutter build ios --simulator`는 Flutter 3.38 + Xcode 27 조합에서 실패합니다. 시뮬레이터는 `flutter run`을 쓰세요.
-- iOS 는 기기 시간대를 바꿀 수 없어 store 와 같이 설정 안내(GuideDevicePlatform)로 동작합니다. WidgetKit 위젯은 다음 단계(M7)입니다.
+- iOS 는 기기 시간대를 바꿀 수 없어 store 와 같이 설정 안내(GuideDevicePlatform)로 동작합니다. 기기 시간대 변경은 `NSSystemTimeZoneDidChange` 이벤트로 바로 반영합니다.
+- **위젯 (WidgetKit, `ios/DorosWidget/`)**: 작게(선박 시계·UTC 오프셋·디데이/기기 오프셋), 중간(+ 기기와 같음/다름 상태 · `−1시간`/`+1시간` 버튼),
+  잠금화면 원형·직사각형·한 줄. 앱과 위젯은 App Group `group.com.sinseunghyeon.doros` 로 Dart 스냅샷을 나눠 씁니다.
+  버튼은 Android 와 같은 `doros://widget/adjust?delta=±60` 을 `home_widget` 백그라운드 콜백으로 보내 Dart 가 처리합니다. 앱을 한 번 열어야 콜백이 등록됩니다.
+- 실기기 설치·TestFlight 에는 App Groups 를 쓸 수 있는 Apple Developer 팀 서명이 필요합니다.
 
 ## 오류 보고 (Crashlytics)
 

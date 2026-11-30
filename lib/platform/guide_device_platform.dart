@@ -22,11 +22,13 @@ class GuideDevicePlatform implements DevicePlatform {
   Future<DeviceTz> currentDeviceTz() async =>
       (await _host.currentDeviceTz()).toModel();
 
-  /// Android 는 네이티브 시간대 이벤트. iOS 는 M7 전까지 이벤트가 없어 앱 복귀 때 다시 읽는다.
+  /// 네이티브 시간대 이벤트 (Android: TIMEZONE_CHANGED 등, iOS: NSSystemTimeZoneDidChange ·
+  /// significantTimeChange). 그 밖의 플랫폼은 이벤트가 없어 앱 복귀 때 다시 읽는다.
   @override
-  Stream<DeviceTz> get deviceTzChanges => capabilities.platform == 'android'
-      ? deviceTzEventStream(_tzEvents)
-      : const Stream.empty();
+  Stream<DeviceTz> get deviceTzChanges =>
+      capabilities.platform == 'android' || capabilities.platform == 'ios'
+          ? deviceTzEventStream(_tzEvents)
+          : const Stream.empty();
 
   @override
   Future<void> openDateSettings() => _host.openDateSettings();

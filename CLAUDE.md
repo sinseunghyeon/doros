@@ -1,5 +1,5 @@
 # 도로스 (Doros) — 저장소 `sinseunghyeon/doros`
-선박 시간 위젯 앱 (Flutter, Android 우선 · iOS 진행 중). 위젯 ±1h/±30m 로 선박 시간(UTC 오프셋)을 바꾸고,
+선박 시간 위젯 앱 (Flutter, Android · iOS 17+). 위젯 ±1h/±30m 로 선박 시간(UTC 오프셋)을 바꾸고,
 crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사용자용 설명은 README.md 가 기준이다.
 
 ## 빌드 종류 (Android flavor)
@@ -24,6 +24,11 @@ crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사�
   - 루트·Device Owner 경로는 승현 님 결정으로 **유지**한다 (삭제 금지).
 - 위젯 ± 버튼: `HomeWidgetBackgroundIntent`(`doros://widget/adjust?delta=±60/±30`) → Dart `dorosWidgetBackgroundCallback` → `ShipTimeService`.
   Kotlin 은 계산하지 않는다 (Dart 콜백이 아직 없으면 버튼이 앱을 연다).
+- iOS (M7, 최소 17.0, 항상 Guide): Swift 플러그인은 `HostDeviceApi`(시간대 읽기·설정 앱 열기) + `deviceTzEvents`(`NSSystemTimeZoneDidChange`·
+  `significantTimeChangeNotification`)만. App Group `group.com.sinseunghyeon.doros`(Runner·DorosWidget entitlements, Dart `kIosAppGroupId`).
+  WidgetKit 확장 `ios/DorosWidget/`(kind `DorosWidget`: 작게·중간·잠금화면 3종)은 Dart 스냅샷 키(`WidgetKeys`)를 App Group `UserDefaults` 에서 읽어 그리기만 한다.
+  중간 위젯 `-1시간`/`+1시간`은 `DorosAdjustIntent`(Runner·확장 두 타깃) → `HomeWidgetBackgroundWorker.run(url:appGroup:)` → 같은 Dart 콜백.
+  Dart 는 iOS 에서 `HomeWidget.setAppGroupId` 를 isolate 마다 먼저 부른다(`ensureHomeWidgetAppGroup`).
 - 시간 계산을 바꾸면 Dart·Kotlin 공통 벡터(`test/fixtures/time_dday_vectors.json`)를 같이 고치고 양쪽 테스트를 돌린다.
 
 ## 오류 보고·보안
@@ -42,7 +47,8 @@ crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사�
 - 실제 시스템 시간대 시나리오: `SKIP_CONNECT=1 tool/emulator_test.sh` (google_apis 에뮬레이터 API 33·35, crewDebug `DebugCommandReceiver` 사용, 24개)
   - `RUN_INTEGRATION=1` 을 붙이면 `integration_test/`(위젯 ± Dart 경로·플랫폼 채널)도 같은 기기에서 돈다
   - 단독 실행: `flutter test integration_test --flavor crew -d <serial>`
-- iOS(Swift): `flutter build ios --debug --no-codesign`, 포맷은 `xcrun swift-format`
+- iOS(Swift): `flutter build ios --debug --no-codesign`, 시뮬레이터 `flutter run -d <시뮬레이터>`, 포맷은 `xcrun swift-format`
+  - `ios/Flutter/*.xcconfig`·`ios/Podfile` 은 로컬 변경이 있을 수 있다 → 위젯 확장은 Podfile 없이 빌드된다(확장은 home_widget 을 링크하지 않음)
 - `android/gradlew` 를 직접 쓸 때(Mac): `JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`
 
 ## 알려진 함정
@@ -54,6 +60,8 @@ crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사�
 - 위젯 백그라운드 isolate 는 앱과 다른 isolate 다 → 설정은 `reload()` 후 쓰고, 앱 복귀 때 다시 읽는다.
 - 플러그인 Kotlin 은 crew/store 소스셋이 나뉜다. 공용 코드(`main`)에서 crew 클래스를 부르면 store 빌드가 깨진다 → `FlavorBridge` 훅을 거친다.
 - `flutter build ios --simulator` 는 Flutter 3.38 + Xcode 27 에서 실패한다 → 시뮬레이터는 `flutter run -d <시뮬레이터>`.
+- iOS 위젯 버튼 인텐트는 앱 프로세스에서 돌아야 Dart 를 부를 수 있다. 확장 프로세스에서는 타임라인만 다시 읽는다(`DorosAdjustIntent`).
+  `Embed Foundation Extensions` 단계는 `Thin Binary` 앞에 둔다 (Xcode 15+ "Cycle inside Runner" 방지).
 
 ## 규칙
 - 커밋: 한국어 제목 한 줄 + 빈 줄 + 변경 요약 bullet. 작업은 브랜치 → PR → `main`.
