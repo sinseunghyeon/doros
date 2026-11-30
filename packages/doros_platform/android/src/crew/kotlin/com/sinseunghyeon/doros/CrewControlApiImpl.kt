@@ -70,8 +70,8 @@ class CrewControlApiImpl(
 
     override fun disconnect(revokeSecureSettings: Boolean, callback: (Result<Unit>) -> Unit) =
         host.async(callback) {
-            // revokeSecureSettings: M5(ADB 보안 기본값)에서 구현. 지금은 연결만 끊는다.
-            FlavorBridge.adbDisconnect()
+            // revokeSecureSettings 면 끊기 전에 pm revoke … WRITE_SECURE_SETTINGS (M5 보안 수정)
+            FlavorBridge.adbDisconnect(ctx, revokeSecureSettings)
         }
 
     override fun startNotificationPairing(callback: (Result<PairingStartDto>) -> Unit) {
@@ -119,10 +119,6 @@ class CrewControlApiImpl(
         else ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** M3: Prefs 진단 로그를 줄 단위로 (비우지 않음 — 기록 탭이 같은 로그를 읽는다). M5 에서 Dart 로그로 이전 */
-    override fun drainNativeLog(): List<String> =
-        Prefs(ctx).log.lines().filter { it.isNotBlank() }
-
     companion object {
         private const val REQ_NOTIF = 4213
 
@@ -160,6 +156,12 @@ class CrewControlApiImpl(
                 everConnected = p.adbEverConnected,
                 wirelessDebuggingEnabled = x["adbWifiEnabled"] == true,
                 deviceOwner = x["deviceOwner"] == true,
+                lastApplyOk = when (p.statusState) {
+                    Prefs.STATE_OK -> true
+                    Prefs.STATE_FAIL -> false
+                    else -> null
+                },
+                lastApplyMessage = p.statusText.takeIf { it.isNotBlank() },
             )
         }
     }

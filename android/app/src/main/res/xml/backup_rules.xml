@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 이하 자동 백업 규칙 (M5 보안).
+     ADB 페어링 키·인증서와 연결 상태(ship_time prefs)는 기기에 묶인 비밀이라 백업·복원하지 않는다. -->
+<full-backup-content>
+    <exclude domain="file" path="adb_private.key" />
+    <exclude domain="file" path="adb_cert.pem" />
+    <exclude domain="file" path="adbkey" />
+    <exclude domain="file" path="adbkey.pub" />
+    <exclude domain="file" path="adb" />
+    <exclude domain="sharedpref" path="ship_time.xml" />
+</full-backup-content>

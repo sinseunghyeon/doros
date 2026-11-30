@@ -30,16 +30,29 @@ object AdbPriv : Priv {
     override val name = "ADB(무선 디버깅)"
 
     @Volatile private var appCtx: Context? = null
+    // 연결 상태가 바뀌면 Dart 의 crew 상태 스트림으로 알린다 (M5, 폴링 대체)
     @Volatile var connected: Boolean = false
-        private set
+        private set(v) {
+            val changed = field != v
+            field = v
+            if (changed) DeviceEvents.crewChanged()
+        }
     @Volatile var lastError: String? = null
         private set
     @Volatile var needsPairing: Boolean = false
-        private set
+        private set(v) {
+            val changed = field != v
+            field = v
+            if (changed) DeviceEvents.crewChanged()
+        }
 
     /** 현재 연결 경로 (예: "127.0.0.1:5555", "무선 디버깅 192.168.0.5:41234") */
     @Volatile var via: String? = null
-        private set
+        private set(v) {
+            val changed = field != v
+            field = v
+            if (changed) DeviceEvents.crewChanged()
+        }
 
     /** 루프백(127.0.0.1:5555)으로 연결돼 있는지 = Wi-Fi 없이도 동작 중 */
     val viaLoopback: Boolean get() = connected && via == LOOPBACK_VIA
@@ -84,14 +97,38 @@ object AdbPriv : Priv {
         return connectInternal(ctx, timeoutMs)
     }
 
-    fun disconnect() = synchronized(lock) {
+    /**
+     * 연결을 끊는다. [revokeSecureSettings] 면 끊기 전에 셸 권한으로
+     * `pm revoke <패키지> android.permission.WRITE_SECURE_SETTINGS` 를 실행해 첫 연결 때 스스로 부여한 권한을 돌려준다
+     * (그러면 무선 디버깅 자동 켜기·자동 복구도 멈춘다). 패키지 이름은 앱 자신의 것만 쓴다 (사용자 입력 없음).
+     * @return 로그 줄 (revoke 를 하지 않았으면 빈 목록)
+     */
+    fun disconnect(revokeSecureSettings: Boolean = false): List<String> = synchronized(lock) {
+        val notes = mutableListOf<String>()
+        val ctx = appCtx
+        if (revokeSecureSettings && ctx != null) {
+            if (!WirelessAdb.hasSecureSettings(ctx)) {
+                notes += "WRITE_SECURE_SETTINGS: 이미 없음"
+            } else if (!connected && !connectInternal(ctx, 5000)) {
+                notes += "✗ WRITE_SECURE_SETTINGS 회수 실패: ADB 미연결 (${lastError ?: "무선 디버깅 확인"})"
+            } else {
+                val r = execUnlocked(revokeCommand(ctx.packageName), 3000)
+                notes += (if (r.code == 0) "✓ " else "✗ ") + "WRITE_SECURE_SETTINGS 회수: ${r.summary()}"
+            }
+        }
         try {
-            appCtx?.let { ShipAdbManager.get(it).disconnect() }
+            ctx?.let { ShipAdbManager.get(it).disconnect() }
         } catch (_: Throwable) {
         }
         connected = false
         via = null
+        DeviceEvents.crewChanged()
+        notes
     }
+
+    /** 끊을 때 권한을 돌려주는 셸 명령 (테스트 가능하도록 분리) */
+    fun revokeCommand(packageName: String): String =
+        "pm revoke $packageName android.permission.WRITE_SECURE_SETTINGS"
 
     /**
      * "Wi-Fi 없이도 동작" 준비: USB 디버깅을 켜고 adbd 가 TCP 5555 에서도 대기하게 한다.

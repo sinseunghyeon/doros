@@ -14,6 +14,9 @@ dependencies:
   flutter_riverpod: ^2.6.1
   shared_preferences: ^2.3.3
   home_widget: ^0.7.0
+  firebase_core: ^5.1.0
+  firebase_crashlytics: ^6.0.1
+  connectivity_plus: ^7.3.2
 
 dev_dependencies:
   flutter_test:

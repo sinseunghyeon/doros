@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/ship/ship_snapshot.dart';
 import '../core/time/zones.dart';
+import '../data/diagnostic_log_repository.dart';
 import '../features/watch/application/ship_time_service.dart';
 import '../features/watch/domain/ship_settings.dart';
 import '../platform/device_platform.dart';
@@ -72,33 +73,66 @@ class _ApplyMemo {
 ///
 /// M4: 오프셋·디데이·불투명도·동기화의 원본은 Dart [SettingsRepository] 이고,
 /// 계산과 적용 순서는 [ShipTimeService] 가 맡는다 (Kotlin 은 apply(zoneId) 만).
-/// 5초 상태 폴링은 M5 에서 스트림으로 교체한다.
+///
+/// M5: 주기 폴링이 없다. 대신
+/// - 기기 시간대: [DevicePlatform.deviceTzChanges] 이벤트 + 앱 복귀 때 [refresh] 1회
+/// - crew 연결·적용 대기·적용 결과: [DeviceTzControl.status] 이벤트 (바뀔 때만)
+/// - 설정: [SettingsRepository.changes] (같은 isolate 쓰기) + 복귀 때 reload (위젯 콜백이 바꾼 값)
+/// - 진단 로그: [DiagnosticLogRepository.changes] + 복귀·crew 이벤트·동작 뒤 `drainNativeLog`
 class ShipControllerNotifier extends Notifier<ShipUiState> {
-  static const pollInterval = Duration(seconds: 5);
-
-  Timer? _poll;
   bool _disposed = false;
   DeviceTz? _tz;
   DeviceInfo? _info;
   _ApplyMemo _last = const _ApplyMemo();
+  Future<void>? _draining;
+  final List<StreamSubscription<Object?>> _subs = [];
 
   @override
   ShipUiState build() {
     _disposed = false;
-    _poll?.cancel();
-    _poll = Timer.periodic(pollInterval, (_) => refresh(quiet: true));
+    _cancelSubs();
+    _listen();
     ref.onDispose(() {
       _disposed = true;
-      _poll?.cancel();
+      _cancelSubs();
     });
     scheduleMicrotask(refresh);
-    return const ShipUiState();
+    return ShipUiState(log: _logText(_logRepo.lines()));
   }
 
   DevicePlatform get _platform => ref.read(devicePlatformProvider);
   DeviceTzControl? get _control => _platform.control;
   ShipTimeService get _service => ref.read(shipTimeServiceProvider);
   ShipBridge get _bridge => ref.read(shipBridgeProvider);
+  DiagnosticLogRepository get _logRepo =>
+      ref.read(diagnosticLogRepositoryProvider);
+
+  static String _logText(List<String> lines) => lines.join('\n');
+
+  void _cancelSubs() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _subs.clear();
+  }
+
+  void _listen() {
+    final platform = ref.read(devicePlatformProvider);
+    final settings = ref.read(settingsRepositoryProvider);
+    final log = ref.read(diagnosticLogRepositoryProvider);
+    _subs
+      ..add(platform.deviceTzChanges.listen(_onDeviceTz,
+          onError: (Object e) => debugPrint('시간대 이벤트 오류: $e')))
+      ..add(settings.changes.listen((_) => _recompose()))
+      ..add(log.changes.listen((lines) {
+        if (!_disposed) state = state.copyWith(log: _logText(lines));
+      }));
+    final control = platform.control;
+    if (control != null) {
+      _subs.add(control.status.listen(_onControl,
+          onError: (Object e) => debugPrint('crew 상태 이벤트 오류: $e')));
+    }
+  }
 
   void _set(ShipUiState s) {
     if (!_disposed) state = s;
@@ -108,8 +142,51 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
     if (!_disposed) ref.read(toastProvider.notifier).show(msg, error: error);
   }
 
+  /// 기기 시간대 이벤트 (TIMEZONE_CHANGED 등)
+  void _onDeviceTz(DeviceTz tz) {
+    if (_disposed) return;
+    _tz = tz;
+    _recompose();
+  }
+
+  /// crew 상태 이벤트. 적용 대기 중이던 zone 이 백그라운드(Wi-Fi 복귀 등)에서 적용되면 결과로 바꾼다.
+  void _onControl(ControlStatus c) {
+    if (_disposed) return;
+    if (_last.status == ShipApplyStatus.waiting && c.pendingZoneId == null) {
+      final ok = c.lastApplyOk;
+      if (ok != null) {
+        _last = _ApplyMemo(
+          status: ok ? ShipApplyStatus.ok : ShipApplyStatus.fail,
+          text: c.lastApplyMessage ?? (ok ? '적용됨' : '적용 실패'),
+        );
+      }
+    }
+    _set(state.copyWith(control: c));
+    _recompose();
+    unawaited(_drainNative());
+  }
+
+  /// 이벤트로 바뀐 값만 다시 조립한다 (직전 동작 결과는 유지)
+  void _recompose() {
+    if (_disposed || state.snapshot == null) return;
+    _set(state.copyWith(snapshot: _compose(control: state.control, keepLast: true)));
+  }
+
+  /// 네이티브 진단 버퍼를 Dart 로그로 옮긴다 (동시에 여러 번 불려도 한 번만)
+  Future<void> _drainNative() => _draining ??= () async {
+        try {
+          final lines = await _platform.drainNativeLog();
+          if (lines.isNotEmpty) await _logRepo.appendNative(lines);
+        } catch (e) {
+          debugPrint('네이티브 로그 가져오기 실패: $e');
+        } finally {
+          _draining = null;
+        }
+      }();
+
   /// 설정·기기 상태로 화면용 스냅샷을 만든다 (계산은 모두 Dart)
-  ShipSnapshot _compose({ControlStatus? control, ShipActionResult? result}) {
+  ShipSnapshot _compose(
+      {ControlStatus? control, ShipActionResult? result, bool keepLast = false}) {
     final s = ref.read(settingsRepositoryProvider).current();
     final o = s.shipOffsetMinutes;
     final zone = systemZoneId(o);
@@ -125,6 +202,7 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
     }
     final tz = _tz;
     final info = _info;
+    final prev = keepLast ? state.snapshot : null;
     return ShipSnapshot(
       offsetMinutes: o,
       label: offsetLabel(o),
@@ -144,33 +222,34 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
       systemOffsetMinutes: tz?.offsetMinutes ?? 0,
       autoTimeZone: tz?.autoTimeZone ?? -1,
       pendingApply: pendingZone != null || status == ShipApplyStatus.waiting,
-      sentryEnabled: info?.sentryEnabled ?? false,
       sdk: info?.sdk ?? 0,
       release: info?.release ?? '',
       device: info?.device ?? '',
-      lastOk: result?.ok,
-      lastMessage: result?.message,
+      lastOk: result?.ok ?? prev?.lastOk,
+      lastMessage: result?.message ?? prev?.lastMessage,
     );
   }
 
-  /// 기기 시간대·연결 상태·로그를 다시 읽는다.
-  /// 조용하지 않은 갱신(첫 조회·앱 복귀·새로고침)은 설정을 prefs 에서 다시 읽고
-  /// (위젯 콜백이 다른 isolate 에서 바꿨을 수 있음) 위젯 스냅샷도 다시 쓴다.
-  Future<void> refresh({bool quiet = false}) async {
-    if (state.busy && quiet) return;
+  /// 첫 조회·앱 복귀(AppLifecycleState.resumed)·새로고침 때 한 번 다시 읽는다 (주기 폴링 없음).
+  /// 설정·진단 로그를 prefs 에서 다시 읽고(위젯 콜백이 다른 isolate 에서 바꿨을 수 있음),
+  /// 기기 시간대·crew 상태를 1회 확인하고, 네이티브 진단 줄을 가져오고, 위젯 스냅샷도 다시 쓴다.
+  Future<void> refresh() async {
     final control = _control;
     try {
-      if (!quiet) await ref.read(settingsRepositoryProvider).reload();
+      await ref.read(settingsRepositoryProvider).reload();
+      await _logRepo.reload();
       _tz = await _platform.currentDeviceTz();
-      if (_info == null || !quiet) _info = await _bridge.deviceInfo();
+      _info = await _bridge.deviceInfo();
       final c = await control?.currentStatus();
-      final l = await _bridge.log();
-      if (!quiet) await _service.pushWidget();
+      await _drainNative();
+      await _service.pushWidget();
       if (_disposed) return;
       _set(state.copyWith(
-          snapshot: _compose(control: c ?? state.control), control: c, log: l));
+          snapshot: _compose(control: c ?? state.control),
+          control: c,
+          log: _logText(_logRepo.lines())));
     } catch (e) {
-      if (!quiet) emitToast('상태 조회 실패: $e', error: true);
+      emitToast('상태 조회 실패: $e', error: true);
     }
   }
 
@@ -189,13 +268,14 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
       }
       final control = _control;
       final c = await control?.currentStatus();
-      final l = await _bridge.log();
       _tz = await _platform.currentDeviceTz();
+      // crew 적용 과정은 네이티브 버퍼에 남는다 → Dart 로그로
+      await _drainNative();
       if (_disposed) return;
       _set(state.copyWith(
           snapshot: _compose(control: c ?? state.control, result: r),
           control: c,
-          log: l));
+          log: _logText(_logRepo.lines())));
       final msg = r.message;
       if (msg != null) emitToast(msg, error: !r.ok);
     } catch (e) {
@@ -252,9 +332,13 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
         return _service.adoptOffset(tz.offsetMinutes);
       }, resetStatus: true);
 
+  /// 진단 로그 지우기 (Dart 로그 + 아직 꺼내지 않은 네이티브 버퍼)
   Future<void> clearLog() async {
-    await _bridge.clearLog();
-    await refresh(quiet: true);
+    try {
+      await _platform.drainNativeLog();
+    } catch (_) {}
+    await _logRepo.clear();
+    _set(state.copyWith(log: ''));
   }
 
   /// 현재 설정 (테스트·디버그용)

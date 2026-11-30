@@ -156,6 +156,11 @@ struct ControlStatusDto {
   var everConnected: Bool
   var wirelessDebuggingEnabled: Bool
   var deviceOwner: Bool
+  /// 마지막 적용 결과 (true 성공, false 실패, null 없음·대기·진행 중).
+  /// Wi-Fi 복귀 뒤 네이티브가 대기 zone 을 적용했을 때도 이 값으로 알린다.
+  var lastApplyOk: Bool? = nil
+  /// 마지막 적용 결과 문구
+  var lastApplyMessage: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -173,6 +178,8 @@ struct ControlStatusDto {
     let everConnected = pigeonVar_list[10] as! Bool
     let wirelessDebuggingEnabled = pigeonVar_list[11] as! Bool
     let deviceOwner = pigeonVar_list[12] as! Bool
+    let lastApplyOk: Bool? = nilOrValue(pigeonVar_list[13])
+    let lastApplyMessage: String? = nilOrValue(pigeonVar_list[14])
 
     return ControlStatusDto(
       phase: phase,
@@ -187,7 +194,9 @@ struct ControlStatusDto {
       secureSettingsGranted: secureSettingsGranted,
       everConnected: everConnected,
       wirelessDebuggingEnabled: wirelessDebuggingEnabled,
-      deviceOwner: deviceOwner
+      deviceOwner: deviceOwner,
+      lastApplyOk: lastApplyOk,
+      lastApplyMessage: lastApplyMessage
     )
   }
   func toList() -> [Any?] {
@@ -205,6 +214,8 @@ struct ControlStatusDto {
       everConnected,
       wirelessDebuggingEnabled,
       deviceOwner,
+      lastApplyOk,
+      lastApplyMessage,
     ]
   }
 }
@@ -323,8 +334,6 @@ struct DeviceInfoDto {
   var sdk: Int64
   var release: String
   var device: String
-  /// release 이고 Sentry DSN 이 있을 때만 true (M5 에서 Crashlytics 로 교체)
-  var sentryEnabled: Bool
   var useRoot: Bool
   var rootVerified: Bool? = nil
 
@@ -334,15 +343,13 @@ struct DeviceInfoDto {
     let sdk = pigeonVar_list[0] as! Int64
     let release = pigeonVar_list[1] as! String
     let device = pigeonVar_list[2] as! String
-    let sentryEnabled = pigeonVar_list[3] as! Bool
-    let useRoot = pigeonVar_list[4] as! Bool
-    let rootVerified: Bool? = nilOrValue(pigeonVar_list[5])
+    let useRoot = pigeonVar_list[3] as! Bool
+    let rootVerified: Bool? = nilOrValue(pigeonVar_list[4])
 
     return DeviceInfoDto(
       sdk: sdk,
       release: release,
       device: device,
-      sentryEnabled: sentryEnabled,
       useRoot: useRoot,
       rootVerified: rootVerified
     )
@@ -352,7 +359,6 @@ struct DeviceInfoDto {
       sdk,
       release,
       device,
-      sentryEnabled,
       useRoot,
       rootVerified,
     ]
@@ -434,12 +440,17 @@ class DorosPlatformPigeonPigeonCodec: FlutterStandardMessageCodec, @unchecked Se
   static let shared = DorosPlatformPigeonPigeonCodec(readerWriter: DorosPlatformPigeonPigeonCodecReaderWriter())
 }
 
+var dorosPlatformPigeonPigeonMethodCodec = FlutterStandardMethodCodec(readerWriter: DorosPlatformPigeonPigeonCodecReaderWriter());
+
 
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol HostDeviceApi {
   func capabilities() throws -> CapabilitiesDto
   func currentDeviceTz() throws -> DeviceTzDto
   func openDateSettings() throws
+  /// 네이티브(부팅·Wi-Fi·위젯·crew 적용)에서 쌓인 진단 줄을 꺼내고 네이티브 버퍼는 비운다.
+  /// Dart(DiagnosticLogRepository)가 원본이다 (M5).
+  func drainNativeLog() throws -> [String]
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -487,14 +498,30 @@ class HostDeviceApiSetup {
     } else {
       openDateSettingsChannel.setMessageHandler(nil)
     }
+    /// 네이티브(부팅·Wi-Fi·위젯·crew 적용)에서 쌓인 진단 줄을 꺼내고 네이티브 버퍼는 비운다.
+    /// Dart(DiagnosticLogRepository)가 원본이다 (M5).
+    let drainNativeLogChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.HostDeviceApi.drainNativeLog\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      drainNativeLogChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.drainNativeLog()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      drainNativeLogChannel.setMessageHandler(nil)
+    }
   }
 }
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol CrewControlApi {
-  /// 현재 연결 상태 (M5에서 controlStatusChanged 이벤트로 대체)
+  /// 현재 연결 상태 1회 (첫 화면·복귀 때). 이후 변화는 DeviceEventsApi.controlStatusEvents
   func status(completion: @escaping (Result<ControlStatusDto, Error>) -> Void)
   func apply(zoneId: String, budgetMs: Int64, completion: @escaping (Result<ApplyResultDto, Error>) -> Void)
   func connect(completion: @escaping (Result<ControlStatusDto, Error>) -> Void)
+  /// [revokeSecureSettings] 면 끊기 전에 `pm revoke <pkg> WRITE_SECURE_SETTINGS`
   func disconnect(revokeSecureSettings: Bool, completion: @escaping (Result<Void, Error>) -> Void)
   func startNotificationPairing(completion: @escaping (Result<PairingStartDto, Error>) -> Void)
   func discoverPairingPort(completion: @escaping (Result<Int64?, Error>) -> Void)
@@ -503,7 +530,6 @@ protocol CrewControlApi {
   func setOptions(autoReconnect: Bool?, noWifiMode: Bool?, completion: @escaping (Result<Void, Error>) -> Void)
   func openWirelessDebugging() throws
   func openDeveloperSettings() throws
-  func drainNativeLog() throws -> [String]
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -512,7 +538,7 @@ class CrewControlApiSetup {
   /// Sets up an instance of `CrewControlApi` to handle messages through the `binaryMessenger`.
   static func setUp(binaryMessenger: FlutterBinaryMessenger, api: CrewControlApi?, messageChannelSuffix: String = "") {
     let channelSuffix = messageChannelSuffix.count > 0 ? ".\(messageChannelSuffix)" : ""
-    /// 현재 연결 상태 (M5에서 controlStatusChanged 이벤트로 대체)
+    /// 현재 연결 상태 1회 (첫 화면·복귀 때). 이후 변화는 DeviceEventsApi.controlStatusEvents
     let statusChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.CrewControlApi.status\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       statusChannel.setMessageHandler { _, reply in
@@ -561,6 +587,7 @@ class CrewControlApiSetup {
     } else {
       connectChannel.setMessageHandler(nil)
     }
+    /// [revokeSecureSettings] 면 끊기 전에 `pm revoke <pkg> WRITE_SECURE_SETTINGS`
     let disconnectChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.CrewControlApi.disconnect\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
       disconnectChannel.setMessageHandler { message, reply in
@@ -671,21 +698,86 @@ class CrewControlApiSetup {
     } else {
       openDeveloperSettingsChannel.setMessageHandler(nil)
     }
-    let drainNativeLogChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.CrewControlApi.drainNativeLog\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      drainNativeLogChannel.setMessageHandler { _, reply in
-        do {
-          let result = try api.drainNativeLog()
-          reply(wrapResult(result))
-        } catch {
-          reply(wrapError(error))
-        }
-      }
-    } else {
-      drainNativeLogChannel.setMessageHandler(nil)
-    }
   }
 }
+
+private class PigeonStreamHandler<ReturnType>: NSObject, FlutterStreamHandler {
+  private let wrapper: PigeonEventChannelWrapper<ReturnType>
+  private var pigeonSink: PigeonEventSink<ReturnType>? = nil
+
+  init(wrapper: PigeonEventChannelWrapper<ReturnType>) {
+    self.wrapper = wrapper
+  }
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    pigeonSink = PigeonEventSink<ReturnType>(events)
+    wrapper.onListen(withArguments: arguments, sink: pigeonSink!)
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    pigeonSink = nil
+    wrapper.onCancel(withArguments: arguments)
+    return nil
+  }
+}
+
+class PigeonEventChannelWrapper<ReturnType> {
+  func onListen(withArguments arguments: Any?, sink: PigeonEventSink<ReturnType>) {}
+  func onCancel(withArguments arguments: Any?) {}
+}
+
+class PigeonEventSink<ReturnType> {
+  private let sink: FlutterEventSink
+
+  init(_ sink: @escaping FlutterEventSink) {
+    self.sink = sink
+  }
+
+  func success(_ value: ReturnType) {
+    sink(value)
+  }
+
+  func error(code: String, message: String?, details: Any?) {
+    sink(FlutterError(code: code, message: message, details: details))
+  }
+
+  func endOfStream() {
+    sink(FlutterEndOfEventStream)
+  }
+
+}
+
+class DeviceTzEventsStreamHandler: PigeonEventChannelWrapper<DeviceTzDto> {
+  static func register(with messenger: FlutterBinaryMessenger, 
+                      instanceName: String = "",
+                      streamHandler: DeviceTzEventsStreamHandler) {
+    var channelName = "dev.flutter.pigeon.doros.DeviceEventsApi.deviceTzEvents"
+    if !instanceName.isEmpty {
+      channelName += ".\(instanceName)"
+    }
+    let internalStreamHandler = PigeonStreamHandler<DeviceTzDto>(wrapper: streamHandler)
+    let channel = FlutterEventChannel(name: channelName, binaryMessenger: messenger, codec: dorosPlatformPigeonPigeonMethodCodec)
+    channel.setStreamHandler(internalStreamHandler)
+  }
+}
+      
+class ControlStatusEventsStreamHandler: PigeonEventChannelWrapper<ControlStatusDto> {
+  static func register(with messenger: FlutterBinaryMessenger, 
+                      instanceName: String = "",
+                      streamHandler: ControlStatusEventsStreamHandler) {
+    var channelName = "dev.flutter.pigeon.doros.DeviceEventsApi.controlStatusEvents"
+    if !instanceName.isEmpty {
+      channelName += ".\(instanceName)"
+    }
+    let internalStreamHandler = PigeonStreamHandler<ControlStatusDto>(wrapper: streamHandler)
+    let channel = FlutterEventChannel(name: channelName, binaryMessenger: messenger, codec: dorosPlatformPigeonPigeonMethodCodec)
+    channel.setStreamHandler(internalStreamHandler)
+  }
+}
+      
 /// Generated protocol from Pigeon that represents a handler of messages from Flutter.
 protocol ShipBridgeApi {
   /// 기존 `ship_time` prefs 를 한 번 읽는다 (Dart prefs 에 doros.migrated_v1 이 없을 때만)
@@ -695,11 +787,6 @@ protocol ShipBridgeApi {
   func mirrorLegacyPrefs(prefs: LegacyPrefsDto) throws
   func getDeviceInfo() throws -> DeviceInfoDto
   func setUseRoot(enabled: Bool, completion: @escaping (Result<DeviceInfoDto, Error>) -> Void)
-  func getLog() throws -> String
-  func clearLog() throws
-  /// Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전)
-  func appendLog(lines: [String]) throws
-  func reportError(message: String, stack: String?) throws
 }
 
 /// Generated setup class from Pigeon to handle messages through the `binaryMessenger`.
@@ -768,64 +855,6 @@ class ShipBridgeApiSetup {
       }
     } else {
       setUseRootChannel.setMessageHandler(nil)
-    }
-    let getLogChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.getLog\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      getLogChannel.setMessageHandler { _, reply in
-        do {
-          let result = try api.getLog()
-          reply(wrapResult(result))
-        } catch {
-          reply(wrapError(error))
-        }
-      }
-    } else {
-      getLogChannel.setMessageHandler(nil)
-    }
-    let clearLogChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.clearLog\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      clearLogChannel.setMessageHandler { _, reply in
-        do {
-          try api.clearLog()
-          reply(wrapResult(nil))
-        } catch {
-          reply(wrapError(error))
-        }
-      }
-    } else {
-      clearLogChannel.setMessageHandler(nil)
-    }
-    /// Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전)
-    let appendLogChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.appendLog\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      appendLogChannel.setMessageHandler { message, reply in
-        let args = message as! [Any?]
-        let linesArg = args[0] as! [String]
-        do {
-          try api.appendLog(lines: linesArg)
-          reply(wrapResult(nil))
-        } catch {
-          reply(wrapError(error))
-        }
-      }
-    } else {
-      appendLogChannel.setMessageHandler(nil)
-    }
-    let reportErrorChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.doros.ShipBridgeApi.reportError\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
-    if let api = api {
-      reportErrorChannel.setMessageHandler { message, reply in
-        let args = message as! [Any?]
-        let messageArg = args[0] as! String
-        let stackArg: String? = nilOrValue(args[1])
-        do {
-          try api.reportError(message: messageArg, stack: stackArg)
-          reply(wrapResult(nil))
-        } catch {
-          reply(wrapError(error))
-        }
-      }
-    } else {
-      reportErrorChannel.setMessageHandler(nil)
     }
   }
 }

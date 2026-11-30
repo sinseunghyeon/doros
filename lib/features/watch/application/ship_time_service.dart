@@ -3,6 +3,7 @@ import 'dart:async';
 import '../../../core/ship/ship_snapshot.dart';
 import '../../../core/time/zones.dart';
 import '../../../core/widget/widget_snapshot.dart';
+import '../../../data/diagnostic_log_repository.dart';
 import '../../../data/settings_repository.dart';
 import '../../../platform/device_platform.dart';
 import '../../../platform/ship_bridge.dart';
@@ -43,6 +44,7 @@ class ShipTimeService {
     required this.widgets,
     required this.platform,
     this.bridge,
+    this.log,
     int Function()? nowMs,
     this.applyBudget = const Duration(seconds: 15),
   }) : _nowMs = nowMs ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -51,6 +53,9 @@ class ShipTimeService {
   final WidgetBridge widgets;
   final DevicePlatform platform;
   final ShipBridge? bridge;
+
+  /// Dart 진단 로그 (M5). null 이면 남기지 않는다
+  final DiagnosticLogRepository? log;
   final Duration applyBudget;
   final int Function() _nowMs;
 
@@ -101,10 +106,10 @@ class ShipTimeService {
   }
 
   Future<void> _log(List<String> lines) async {
-    final b = bridge;
-    if (b == null || lines.isEmpty) return;
+    final l = log;
+    if (l == null || lines.isEmpty) return;
     try {
-      await b.appendLog(lines);
+      await l.append(lines);
     } catch (_) {}
   }
 

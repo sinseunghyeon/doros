@@ -30,7 +30,7 @@ object FlavorBridge {
     fun adbConnect(ctx: Context): Map<String, Any?> =
         mapOf("adbConnectOk" to false, "adbError" to "스토어판에서는 지원하지 않아요")
 
-    fun adbDisconnect() {}
+    fun adbDisconnect(ctx: Context, revokeSecureSettings: Boolean) {}
     fun adbDiscoverPairingPort(ctx: Context): Int? = null
 
     fun adbPair(ctx: Context, port: Int, code: String): Map<String, Any?> =

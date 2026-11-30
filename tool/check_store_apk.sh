@@ -28,7 +28,7 @@ echo "Checking store APK: $APK"
 if [ -n "$AAPT" ]; then
   PERMS=$("$AAPT" dump permissions "$APK" 2>&1 || true)
   XMLTREE=$("$AAPT" dump xmltree "$APK" --file AndroidManifest.xml 2>&1 || true)
-  for token in WRITE_SECURE_SETTINGS NEARBY_WIFI_DEVICES CHANGE_WIFI_MULTICAST_STATE FOREGROUND_SERVICE_CONNECTED_DEVICE RECEIVE_BOOT_COMPLETED PairingService BootReceiver AdbKeepAliveJob WifiAvailableReceiver ShipAdminReceiver; do
+  for token in WRITE_SECURE_SETTINGS NEARBY_WIFI_DEVICES CHANGE_WIFI_MULTICAST_STATE FOREGROUND_SERVICE_CONNECTED_DEVICE RECEIVE_BOOT_COMPLETED PairingService BootReceiver AdbKeepAliveJob WifiAvailableReceiver ShipAdminReceiver io.sentry sentry.dsn; do
     if echo "$PERMS" | grep -q "$token" || echo "$XMLTREE" | grep -q "$token"; then
       echo "FAIL: Forbidden manifest token found: $token" >&2
       FAIL=1
@@ -55,7 +55,11 @@ for sym in \
   "com/sinseunghyeon/doros/WirelessAdb" \
   "com/sinseunghyeon/doros/PairingService" \
   "com/sinseunghyeon/doros/ShipAdminReceiver" \
-  "WRITE_SECURE_SETTINGS"; do
+  "WRITE_SECURE_SETTINGS" \
+  "io/sentry" \
+  "SENTRY_DSN" \
+  "sentry.dsn" \
+  "io.sentry"; do
   if echo "$DEX_STRINGS" | grep -Fq "$sym"; then
     echo "FAIL: Forbidden DEX symbol/string found: $sym" >&2
     FAIL=1
@@ -63,8 +67,8 @@ for sym in \
 done
 
 if [ "$FAIL" -ne 0 ]; then
-  echo "FAILED: Store APK contains forbidden crew-only components." >&2
+  echo "FAILED: Store APK contains forbidden crew-only or Sentry components." >&2
   exit 1
 fi
 
-echo "PASS: Store APK is clean (no ADB, no WRITE_SECURE_SETTINGS, no hiddenapibypass, no PairingService)."
+echo "PASS: Store APK is clean (no ADB, no WRITE_SECURE_SETTINGS, no hiddenapibypass, no PairingService, no Sentry/DSN)."

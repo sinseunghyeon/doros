@@ -40,6 +40,8 @@ extension ControlStatusDtoX on ControlStatusDto {
         everConnected: everConnected,
         wirelessDebuggingEnabled: wirelessDebuggingEnabled,
         deviceOwner: deviceOwner,
+        lastApplyOk: lastApplyOk,
+        lastApplyMessage: lastApplyMessage,
       );
 }
 

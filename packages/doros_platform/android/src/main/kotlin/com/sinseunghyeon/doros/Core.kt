@@ -170,19 +170,23 @@ class Prefs(ctx: Context) {
 
     var autoAdb: Boolean
         get() = sp.getBoolean(K_AUTO_ADB, true)
-        set(v) { sp.edit().putBoolean(K_AUTO_ADB, v).commit() }
+        set(v) { sp.edit().putBoolean(K_AUTO_ADB, v).commit(); DeviceEvents.crewChanged() }
 
     var adbEverConnected: Boolean
         get() = sp.getBoolean(K_ADB_EVER, false)
-        set(v) { sp.edit().putBoolean(K_ADB_EVER, v).commit() }
+        set(v) { sp.edit().putBoolean(K_ADB_EVER, v).commit(); DeviceEvents.crewChanged() }
 
+    /**
+     * "Wi-Fi 없이도 동작" (TCP 5555). M5 보안 수정: 기본값 **끔**.
+     * 켜면 adbd 가 5555 에서 대기해 같은 Wi-Fi 의 다른 기기도 ADB 접속을 시도할 수 있다 (설정 화면에서 경고 후에만 켬).
+     */
     var adbNoWifi: Boolean
-        get() = sp.getBoolean(K_ADB_NO_WIFI, true)
-        set(v) { sp.edit().putBoolean(K_ADB_NO_WIFI, v).commit() }
+        get() = sp.getBoolean(K_ADB_NO_WIFI, DEFAULT_ADB_NO_WIFI)
+        set(v) { sp.edit().putBoolean(K_ADB_NO_WIFI, v).commit(); DeviceEvents.crewChanged() }
 
     var pendingApply: Boolean
         get() = sp.getBoolean(K_PENDING_APPLY, false)
-        set(v) { sp.edit().putBoolean(K_PENDING_APPLY, v).commit() }
+        set(v) { sp.edit().putBoolean(K_PENDING_APPLY, v).commit(); DeviceEvents.crewChanged() }
 
     var usbDebugByApp: Boolean
         get() = sp.getBoolean(K_USB_BY_APP, false)
@@ -193,21 +197,37 @@ class Prefs(ctx: Context) {
 
     fun setStatus(state: Int, text: String) {
         sp.edit().putInt(K_STATUS_STATE, state).putString(K_STATUS_TEXT, text).commit()
+        DeviceEvents.crewChanged()
     }
 
+    /**
+     * 네이티브 진단 버퍼 (M5). 원본 로그는 Dart(DiagnosticLogRepository) 이고, 여기에는 앱이 꺼져 있을 때
+     * (부팅·Wi-Fi 복귀·위젯·crew 적용) 쌓인 줄만 Dart 가 [drainLog] 로 가져갈 때까지 둔다.
+     * 페어링 코드처럼 6자리 숫자는 저장 전에 가린다. 외부로 보내지 않는다 (Sentry 제거).
+     */
     val log: String get() = sp.getString(K_LOG, "") ?: ""
 
     fun appendLog(lines: List<String>) {
-        DorosPlatformHooks.reportDiagnostic(lines)
-        val ts = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())
-        val prev = log.lines().filter { it.isNotBlank() }
-        val merged = (prev + "─── $ts ───" + lines)
-            .takeLast(MAX_LOG_LINES)
-        sp.edit().putString(K_LOG, merged.joinToString("\n")).commit()
+        if (lines.isEmpty()) return
+        synchronized(LOG_LOCK) {
+            val ts = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())
+            val prev = log.lines().filter { it.isNotBlank() }
+            val merged = (prev + "─── $ts ───" + lines.map { redactLine(it) })
+                .takeLast(MAX_LOG_LINES)
+            sp.edit().putString(K_LOG, merged.joinToString("\n")).commit()
+        }
+        DeviceEvents.crewChanged()
+    }
+
+    /** 버퍼를 줄 단위로 꺼내고 비운다 (Dart drainNativeLog) */
+    fun drainLog(): List<String> = synchronized(LOG_LOCK) {
+        val lines = log.lines().filter { it.isNotBlank() }
+        if (lines.isNotEmpty()) sp.edit().remove(K_LOG).commit()
+        lines
     }
 
     fun clearLog() {
-        sp.edit().remove(K_LOG).commit()
+        synchronized(LOG_LOCK) { sp.edit().remove(K_LOG).commit() }
     }
 
     companion object {
@@ -216,6 +236,15 @@ class Prefs(ctx: Context) {
         const val STATE_FAIL = 2
         const val STATE_PENDING = 3
         const val STATE_WAITING = 4
+
+        /** "Wi-Fi 없이도 동작"(TCP 5555) 기본값. M5 보안 수정으로 false */
+        const val DEFAULT_ADB_NO_WIFI = false
+
+        private val LOG_LOCK = Any()
+        private val SIX_DIGITS = Regex("""(?<!\d)\d{6}(?!\d)""")
+
+        /** 6자리 숫자(페어링 코드)를 가린다 */
+        fun redactLine(line: String): String = SIX_DIGITS.replace(line, "******")
 
         private const val K_OFFSET_HOURS = "offset"
         private const val K_OFFSET_MIN = "offset_min"

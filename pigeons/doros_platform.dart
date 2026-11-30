@@ -4,9 +4,10 @@
 //
 // - HostDeviceApi: 모든 빌드 (Android crew·store, iOS)
 // - CrewControlApi: Android crew 빌드만 등록 (store·iOS는 등록하지 않음)
-// - ShipBridgeApi: 이행용 잔여 브리지 (M4). 설정·오프셋·디데이·위젯 상태의 원본은 이제 Dart
-//   (SettingsRepository + WidgetBridge). 남은 것은 기존 ship_time prefs 1회 읽기·미러,
-//   기기 정보, 루트 옵션, 진단 로그뿐이며 M5(로그 Dart화)·M6(죽은 Kotlin 삭제)에서 없앤다.
+// - DeviceEventsApi (EventChannel, M5): 기기 시간대 변경, crew 연결 상태 변경. 5초 폴링 대신
+// - ShipBridgeApi: 이행용 잔여 브리지 (M4). 설정·오프셋·디데이·위젯 상태의 원본은 Dart
+//   (SettingsRepository + WidgetBridge), 진단 로그 원본도 Dart(DiagnosticLogRepository, M5).
+//   남은 것은 기존 ship_time prefs 1회 읽기·미러, 기기 정보, 루트 옵션뿐이며 M6 에서 없앤다.
 
 import 'package:pigeon/pigeon.dart';
 
@@ -61,6 +62,10 @@ abstract class HostDeviceApi {
   DeviceTzDto currentDeviceTz();
 
   void openDateSettings();
+
+  /// 네이티브(부팅·Wi-Fi·위젯·crew 적용)에서 쌓인 진단 줄을 꺼내고 네이티브 버퍼는 비운다.
+  /// Dart(DiagnosticLogRepository)가 원본이다 (M5).
+  List<String> drainNativeLog();
 }
 
 // ───────────────────────── CrewControlApi ─────────────────────────
@@ -82,6 +87,8 @@ class ControlStatusDto {
     required this.everConnected,
     required this.wirelessDebuggingEnabled,
     required this.deviceOwner,
+    this.lastApplyOk,
+    this.lastApplyMessage,
   });
 
   ControlPhaseDto phase;
@@ -117,6 +124,13 @@ class ControlStatusDto {
   bool wirelessDebuggingEnabled;
 
   bool deviceOwner;
+
+  /// 마지막 적용 결과 (true 성공, false 실패, null 없음·대기·진행 중).
+  /// Wi-Fi 복귀 뒤 네이티브가 대기 zone 을 적용했을 때도 이 값으로 알린다.
+  bool? lastApplyOk;
+
+  /// 마지막 적용 결과 문구
+  String? lastApplyMessage;
 }
 
 class ApplyResultDto {
@@ -144,7 +158,7 @@ class PairingStartDto {
 
 @HostApi()
 abstract class CrewControlApi {
-  /// 현재 연결 상태 (M5에서 controlStatusChanged 이벤트로 대체)
+  /// 현재 연결 상태 1회 (첫 화면·복귀 때). 이후 변화는 DeviceEventsApi.controlStatusEvents
   @async
   ControlStatusDto status();
 
@@ -154,6 +168,7 @@ abstract class CrewControlApi {
   @async
   ControlStatusDto connect();
 
+  /// [revokeSecureSettings] 면 끊기 전에 `pm revoke <pkg> WRITE_SECURE_SETTINGS`
   @async
   void disconnect(bool revokeSecureSettings);
 
@@ -173,8 +188,17 @@ abstract class CrewControlApi {
   void openWirelessDebugging();
 
   void openDeveloperSettings();
+}
 
-  List<String> drainNativeLog();
+// ───────────────────────── DeviceEventsApi (EventChannel, M5) ─────────────────────────
+
+@EventChannelApi()
+abstract class DeviceEventsApi {
+  /// ACTION_TIMEZONE_CHANGED · TIME_SET · LOCALE_CHANGED 때 지금 기기 시간대 (Android)
+  DeviceTzDto deviceTzEvents();
+
+  /// crew: 연결·끊김·페어링·적용 대기·적용 결과·옵션이 바뀔 때만 (store 는 아무것도 보내지 않음)
+  ControlStatusDto controlStatusEvents();
 }
 
 // ───────────────────────── ShipBridgeApi (M4 잔여 이행용) ─────────────────────────
@@ -214,7 +238,6 @@ class DeviceInfoDto {
     required this.sdk,
     required this.release,
     required this.device,
-    required this.sentryEnabled,
     required this.useRoot,
     this.rootVerified,
   });
@@ -222,9 +245,6 @@ class DeviceInfoDto {
   int sdk;
   String release;
   String device;
-
-  /// release 이고 Sentry DSN 이 있을 때만 true (M5 에서 Crashlytics 로 교체)
-  bool sentryEnabled;
   bool useRoot;
   bool? rootVerified;
 }
@@ -242,13 +262,4 @@ abstract class ShipBridgeApi {
 
   @async
   DeviceInfoDto setUseRoot(bool enabled);
-
-  String getLog();
-
-  void clearLog();
-
-  /// Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전)
-  void appendLog(List<String> lines);
-
-  void reportError(String message, String? stack);
 }

@@ -13,7 +13,6 @@ class LogPage extends ConsumerWidget {
     final vm = ref.read(logViewModelProvider.notifier);
     final lines = ui.lines;
     final shown = ui.shown;
-    final sentry = ui.sentryEnabled;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
@@ -24,11 +23,9 @@ class LogPage extends ConsumerWidget {
               style: const TextStyle(color: Colors.white60)),
         ]),
         const SizedBox(height: 4),
-        Text(
-          sentry
-              ? '실패 기록은 개발자에게 전달됩니다. 필요하면 복사해서 보내주세요.'
-              : '문제가 생기면 복사해서 보내주세요',
-          style: const TextStyle(color: Colors.white54, fontSize: 12),
+        const Text(
+          '기록은 이 기기에만 저장돼요. 문제가 생기면 복사해서 보내주세요',
+          style: TextStyle(color: Colors.white54, fontSize: 12),
         ),
         const SizedBox(height: 12),
         Container(

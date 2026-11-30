@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:doros/app.dart';
 import 'package:doros/app/providers.dart';
 import 'package:doros/core/ship/ship_snapshot.dart';
+import 'package:doros/data/diagnostic_log_repository.dart';
 import 'package:doros/data/settings_repository.dart';
 import 'package:doros/features/watch/domain/ship_settings.dart';
 import 'package:doros/pages/home_view_model.dart';
@@ -19,6 +20,7 @@ import 'package:doros/platform/pigeon/doros_platform.g.dart';
 import 'package:doros/platform/pigeon_mappers.dart';
 import 'package:doros/platform/ship_bridge.dart';
 import 'package:doros/platform/widget_bridge.dart';
+import 'package:doros/platform/wifi_status.dart';
 import 'package:doros/ui.dart';
 
 /// 2026-11-15 00:00 UTC
@@ -79,13 +81,8 @@ class _FakeShipBridgeApi extends ShipBridgeApi {
         sdk: 34,
         release: '14',
         device: 'Google Pixel 8',
-        sentryEnabled: false,
         useRoot: false,
       );
-
-  @override
-  Future<void> appendLog(List<String> lines) async =>
-      calls.add('appendLog:${lines.length}');
 }
 
 /// 테스트 하나의 의존성 묶음
@@ -94,19 +91,24 @@ class _Deps {
     DevicePlatform? platform,
     FakeShipBridge? bridge,
     InMemorySettingsRepository? settings,
+    InMemoryDiagnosticLogRepository? log,
   })  : platform = platform ?? FakeDevicePlatform(),
         bridge = bridge ?? FakeShipBridge(),
-        settings = settings ?? InMemorySettingsRepository();
+        settings = settings ?? InMemorySettingsRepository(),
+        log = log ?? InMemoryDiagnosticLogRepository();
 
   final DevicePlatform platform;
   final FakeShipBridge bridge;
   final InMemorySettingsRepository settings;
+  final InMemoryDiagnosticLogRepository log;
   final widgets = FakeWidgetBridge();
 
   List<Override> get overrides => [
         devicePlatformProvider.overrideWithValue(platform),
         shipBridgeProvider.overrideWithValue(bridge),
         settingsRepositoryProvider.overrideWithValue(settings),
+        diagnosticLogRepositoryProvider.overrideWithValue(log),
+        wifiStatusSourceProvider.overrideWithValue(FakeWifiStatusSource()),
         widgetBridgeProvider.overrideWithValue(widgets),
         nowMsProvider.overrideWithValue(() => _now),
       ];
@@ -141,7 +143,6 @@ void main() {
       expect(s.widgetOpacity, 90);
       expect(s.autoTimeZone, -1);
       expect(s.status, ShipApplyStatus.none);
-      expect(s.sentryEnabled, isFalse);
       expect(s.lastOk, isNull);
       expect(ShipSnapshot.minOffset, -720);
       expect(ShipSnapshot.maxOffset, 840);
@@ -273,9 +274,6 @@ void main() {
       expect(info.device, 'Google Pixel 8');
       expect(info.sdk, 34);
       expect(info.rootVerified, isNull);
-
-      await bridge.appendLog(['a', 'b']);
-      expect(api.calls.last, 'appendLog:2');
     });
   });
 
@@ -314,7 +312,7 @@ void main() {
 
   group('Riverpod ViewModel (ProviderContainer override)', () {
     test('ShipControllerNotifier: 첫 조회 → 설정·기기 정보·로그 스냅샷, 위젯 갱신', () async {
-      final d = _Deps(bridge: FakeShipBridge(logText: 'a\nb\n'));
+      final d = _Deps(log: InMemoryDiagnosticLogRepository(initial: ['a', 'b']));
       final c = _container(d);
       expect(c.read(shipStateProvider).snapshot, isNull);
       await _load(c);
@@ -324,7 +322,7 @@ void main() {
       expect(s.snapshot?.zoneId, 'Etc/GMT-9');
       expect(s.snapshot?.systemZone, 'Asia/Seoul');
       expect(s.snapshot?.device, 'Google Pixel 8');
-      expect(s.log, 'a\nb\n');
+      expect(s.log, 'a\nb');
       expect(s.busy, isFalse);
       expect(s.control, isNull);
       expect(d.settings.reloadCalls, greaterThan(0));
@@ -388,7 +386,7 @@ void main() {
       await n.adjust(30); // UTC+10:30 → 시스템 시간대 없음
       expect(control.calls.length, 1);
       expect(toasts.last?.msg, '선박 시간 UTC+10:30 (시스템 시간대 없음 – 표시 전용)');
-      expect(d.bridge.appended.last, contains('표시만 함'));
+      expect(d.log.lines().last, contains('표시만 함'));
       expect(c.read(shipStateProvider).snapshot!.systemSupported, isFalse);
 
       await n.setOffset(330); // UTC+5:30 → Asia/Kolkata
@@ -568,8 +566,8 @@ void main() {
 
     test('LogViewModel: 줄 수·복사 머리글', () async {
       final d = _Deps(
-          bridge: FakeShipBridge(
-              logText: List.generate(250, (i) => 'line $i').join('\n')));
+          log: InMemoryDiagnosticLogRepository(
+              initial: List.generate(250, (i) => 'line $i')));
       final c = _container(d);
       await _load(c);
       c.listen(logViewModelProvider, (_, __) {});

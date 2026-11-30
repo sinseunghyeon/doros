@@ -53,6 +53,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     await vm.pairManual(port: result.port, code: result.code);
   }
 
+  /// "Wi-Fi 없이도 동작"(TCP 5555)은 켜기 전에 경고하고 확인을 받는다 (M5 보안 수정, 기본값 끔)
+  Future<void> _onNoWifiChanged(bool enabled) async {
+    if (SettingsViewModel.needsNoWifiWarning(enabled)) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => const _NoWifiWarningDialog(),
+      );
+      if (ok != true || !mounted) return;
+    }
+    await vm.setNoWifiMode(enabled);
+  }
+
+  /// 연결 해제 확인. 보안 설정 권한(WRITE_SECURE_SETTINGS)도 돌려줄지 고른다.
+  Future<void> _confirmDisconnect(ControlStatus c) async {
+    final r = await showDialog<_DisconnectChoice>(
+      context: context,
+      builder: (ctx) =>
+          _DisconnectDialog(canRevoke: c.secureSettingsGranted),
+    );
+    if (r == null || !mounted) return;
+    await vm.disconnect(revokeSecureSettings: r.revoke);
+  }
+
   @override
   Widget build(BuildContext context) {
     final ui = ref.watch(settingsViewModelProvider);
@@ -94,7 +117,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       adb = '페어링 필요';
       adbColor = AppColors.warn;
     } else {
-      adb = c.wifiConnected ? '미연결' : '미연결 (Wi-Fi 없음)';
+      adb = ui.wifiShown ? '미연결' : '미연결 (Wi-Fi 없음)';
       adbColor = AppColors.warn;
       adbDetail = _friendlyAdbError(c.message);
     }
@@ -151,17 +174,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
             if (c.connected)
               TextButton(
-                onPressed: ui.busy ? null : vm.disconnect,
+                onPressed: ui.busy ? null : () => _confirmDisconnect(c),
                 child: const Text('연결 해제'),
               ),
             TextButton(
                 onPressed: vm.openWirelessDebugging,
                 child: const Text('무선 디버깅 설정')),
           ]),
-          ExpansionTile(
+          const ExpansionTile(
             tilePadding: EdgeInsets.zero,
-            title: const Text('설정 방법 (루트 불필요)'),
-            childrenPadding: const EdgeInsets.only(bottom: 8),
+            title: Text('설정 방법 (루트 불필요)'),
+            childrenPadding: EdgeInsets.only(bottom: 8),
             children: [
               Text(
                 '1. 설정 > 휴대전화 정보 > 소프트웨어 정보 > 빌드번호 7번 탭 → 개발자 옵션\n'
@@ -179,9 +202,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 '※ 구글 계정이 있어도 동작합니다 (Device Owner/루트 불필요).\n'
                 '※ 무선 디버깅이 꺼져 있어도 위젯은 "표시 전용"으로 동작합니다.\n'
                 '※ 30분 단위 시간대는 UTC−9:30, +3:30, +4:30, +5:30, +6:30, +9:30만 기기 시간대까지 바뀝니다. '
-                '나머지(예: UTC+1:30)는 표시만 합니다.'
-                '${s.sentryEnabled ? '\n※ 실패 기록은 개발자에게 전달됩니다.' : ''}',
-                style: const TextStyle(height: 1.5),
+                '나머지(예: UTC+1:30)는 표시만 합니다.\n'
+                '※ 진단 기록은 이 기기에만 저장됩니다.',
+                style: TextStyle(height: 1.5),
               ),
             ],
           ),
@@ -227,13 +250,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
           SwitchListTile(
             title: const Text('Wi-Fi 없이도 동작 (실험)'),
-            subtitle: const Text('연결될 때 USB 디버깅을 켜고 ADB를 5555 포트로도 열어 둡니다. '
+            subtitle: const Text('기본값은 꺼짐입니다. 켜면 연결될 때 USB 디버깅을 켜고 ADB를 5555 포트로도 열어 둡니다. '
                 'Wi-Fi 가 끊기거나 로밍·eSIM 으로 바뀌어도 시간대를 바꿀 수 있습니다. '
                 '5555 대기는 재부팅하면 풀리고(다시 Wi-Fi 에서 한 번 연결 필요), USB 디버깅은 이 스위치를 끌 때까지 켜져 있습니다.\n'
-                '⚠ 5555 포트는 모든 네트워크에 열립니다. 처음 보는 기기가 접속하면 허용 창이 뜨니 모르는 요청은 거부하세요. '
-                '이미 "항상 허용"한 PC 는 창 없이 접속할 수 있습니다.'),
+                '⚠ 5555 포트는 같은 Wi-Fi 의 다른 기기에도 열립니다.'),
             value: c.noWifiMode,
-            onChanged: ui.busy || !ui.hasControl ? null : (v) => vm.setNoWifiMode(v),
+            onChanged: ui.busy || !ui.hasControl ? null : _onNoWifiChanged,
           ),
           SwitchListTile(
             title: const Text('무선 디버깅 자동 켜기'),
@@ -281,6 +303,102 @@ String? _friendlyAdbError(String? raw) {
   // 원문이 너무 길면 앞부분만
   final t = raw.trim().replaceAll('\n', ' ');
   return t.length > 160 ? '${t.substring(0, 160)}…' : t;
+}
+
+/// "Wi-Fi 없이도 동작" 켜기 전 경고 (파괴적·보안 확인이라 다이얼로그)
+class _NoWifiWarningDialog extends StatelessWidget {
+  const _NoWifiWarningDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('ADB 포트(5555)를 열까요?'),
+      content: const SingleChildScrollView(
+        child: Text(
+          '켜면 이 휴대폰의 ADB(디버깅 연결)가 TCP 5555 포트로 열립니다.\n\n'
+          '• 같은 Wi-Fi(선내 Wi-Fi·공용 Wi-Fi 포함)에 있는 다른 기기도 이 휴대폰에 ADB 접속을 시도할 수 있습니다.\n'
+          '• 예전에 "항상 허용"한 PC 는 확인 창 없이 이 휴대폰의 셸 권한을 얻을 수 있습니다.\n'
+          '• 처음 보는 기기의 허용 요청은 반드시 거부하세요.\n'
+          '• USB 디버깅도 함께 켜져, 일부 금융 앱이 실행을 거부할 수 있습니다.\n\n'
+          '5555 대기는 재부팅하면 풀리고, 이 스위치를 끄면 바로 닫습니다. '
+          '꼭 필요할 때만 켜세요.',
+          style: TextStyle(height: 1.45),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('위험을 알고 켜기'),
+        ),
+      ],
+    );
+  }
+}
+
+class _DisconnectChoice {
+  const _DisconnectChoice({required this.revoke});
+  final bool revoke;
+}
+
+/// 연결 해제 확인 + 보안 설정 권한 회수 선택
+class _DisconnectDialog extends StatefulWidget {
+  const _DisconnectDialog({required this.canRevoke});
+
+  /// 앱이 WRITE_SECURE_SETTINGS 를 가지고 있음 (첫 연결 때 스스로 부여)
+  final bool canRevoke;
+
+  @override
+  State<_DisconnectDialog> createState() => _DisconnectDialogState();
+}
+
+class _DisconnectDialogState extends State<_DisconnectDialog> {
+  var _revoke = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('연결을 해제할까요?'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '무선 디버깅(ADB) 연결을 끊습니다. 다시 연결하기 전까지 기기 시간대는 바뀌지 않고 '
+            '위젯은 "표시 전용"으로 동작합니다.',
+            style: TextStyle(height: 1.45),
+          ),
+          if (widget.canRevoke) ...[
+            const SizedBox(height: 8),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              value: _revoke,
+              onChanged: (v) => setState(() => _revoke = v ?? false),
+              title: const Text('보안 설정 권한도 돌려주기'),
+              subtitle: const Text(
+                  '첫 연결 때 앱이 스스로 받은 WRITE_SECURE_SETTINGS 권한을 회수합니다 (pm revoke). '
+                  '무선 디버깅 자동 켜기·자동 복구도 멈추며, 다시 쓰려면 다시 연결하면 됩니다.'),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.pop(context, _DisconnectChoice(revoke: _revoke)),
+          child: const Text('연결 해제'),
+        ),
+      ],
+    );
+  }
 }
 
 class _PairResult {

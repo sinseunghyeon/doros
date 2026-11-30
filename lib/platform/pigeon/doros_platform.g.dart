@@ -105,6 +105,8 @@ class ControlStatusDto {
     required this.everConnected,
     required this.wirelessDebuggingEnabled,
     required this.deviceOwner,
+    this.lastApplyOk,
+    this.lastApplyMessage,
   });
 
   ControlPhaseDto phase;
@@ -141,6 +143,13 @@ class ControlStatusDto {
 
   bool deviceOwner;
 
+  /// 마지막 적용 결과 (true 성공, false 실패, null 없음·대기·진행 중).
+  /// Wi-Fi 복귀 뒤 네이티브가 대기 zone 을 적용했을 때도 이 값으로 알린다.
+  bool? lastApplyOk;
+
+  /// 마지막 적용 결과 문구
+  String? lastApplyMessage;
+
   Object encode() {
     return <Object?>[
       phase,
@@ -156,6 +165,8 @@ class ControlStatusDto {
       everConnected,
       wirelessDebuggingEnabled,
       deviceOwner,
+      lastApplyOk,
+      lastApplyMessage,
     ];
   }
 
@@ -175,6 +186,8 @@ class ControlStatusDto {
       everConnected: result[10]! as bool,
       wirelessDebuggingEnabled: result[11]! as bool,
       deviceOwner: result[12]! as bool,
+      lastApplyOk: result[13] as bool?,
+      lastApplyMessage: result[14] as String?,
     );
   }
 }
@@ -304,7 +317,6 @@ class DeviceInfoDto {
     required this.sdk,
     required this.release,
     required this.device,
-    required this.sentryEnabled,
     required this.useRoot,
     this.rootVerified,
   });
@@ -315,9 +327,6 @@ class DeviceInfoDto {
 
   String device;
 
-  /// release 이고 Sentry DSN 이 있을 때만 true (M5 에서 Crashlytics 로 교체)
-  bool sentryEnabled;
-
   bool useRoot;
 
   bool? rootVerified;
@@ -327,7 +336,6 @@ class DeviceInfoDto {
       sdk,
       release,
       device,
-      sentryEnabled,
       useRoot,
       rootVerified,
     ];
@@ -339,9 +347,8 @@ class DeviceInfoDto {
       sdk: result[0]! as int,
       release: result[1]! as String,
       device: result[2]! as String,
-      sentryEnabled: result[3]! as bool,
-      useRoot: result[4]! as bool,
-      rootVerified: result[5] as bool?,
+      useRoot: result[3]! as bool,
+      rootVerified: result[4] as bool?,
     );
   }
 }
@@ -408,6 +415,8 @@ class _PigeonCodec extends StandardMessageCodec {
     }
   }
 }
+
+const StandardMethodCodec pigeonMethodCodec = StandardMethodCodec(_PigeonCodec());
 
 class HostDeviceApi {
   /// Constructor for [HostDeviceApi].  The [binaryMessenger] named argument is
@@ -497,6 +506,35 @@ class HostDeviceApi {
       return;
     }
   }
+
+  /// 네이티브(부팅·Wi-Fi·위젯·crew 적용)에서 쌓인 진단 줄을 꺼내고 네이티브 버퍼는 비운다.
+  /// Dart(DiagnosticLogRepository)가 원본이다 (M5).
+  Future<List<String>> drainNativeLog() async {
+    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.HostDeviceApi.drainNativeLog$pigeonVar_messageChannelSuffix';
+    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final List<Object?>? pigeonVar_replyList =
+        await pigeonVar_channel.send(null) as List<Object?>?;
+    if (pigeonVar_replyList == null) {
+      throw _createConnectionError(pigeonVar_channelName);
+    } else if (pigeonVar_replyList.length > 1) {
+      throw PlatformException(
+        code: pigeonVar_replyList[0]! as String,
+        message: pigeonVar_replyList[1] as String?,
+        details: pigeonVar_replyList[2],
+      );
+    } else if (pigeonVar_replyList[0] == null) {
+      throw PlatformException(
+        code: 'null-error',
+        message: 'Host platform returned null value for non-null return value.',
+      );
+    } else {
+      return (pigeonVar_replyList[0] as List<Object?>?)!.cast<String>();
+    }
+  }
 }
 
 class CrewControlApi {
@@ -512,7 +550,7 @@ class CrewControlApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  /// 현재 연결 상태 (M5에서 controlStatusChanged 이벤트로 대체)
+  /// 현재 연결 상태 1회 (첫 화면·복귀 때). 이후 변화는 DeviceEventsApi.controlStatusEvents
   Future<ControlStatusDto> status() async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.CrewControlApi.status$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -594,6 +632,7 @@ class CrewControlApi {
     }
   }
 
+  /// [revokeSecureSettings] 면 끊기 전에 `pm revoke <pkg> WRITE_SECURE_SETTINGS`
   Future<void> disconnect(bool revokeSecureSettings) async {
     final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.CrewControlApi.disconnect$pigeonVar_messageChannelSuffix';
     final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -758,34 +797,30 @@ class CrewControlApi {
       return;
     }
   }
-
-  Future<List<String>> drainNativeLog() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.CrewControlApi.drainNativeLog$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(null) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else if (pigeonVar_replyList[0] == null) {
-      throw PlatformException(
-        code: 'null-error',
-        message: 'Host platform returned null value for non-null return value.',
-      );
-    } else {
-      return (pigeonVar_replyList[0] as List<Object?>?)!.cast<String>();
-    }
-  }
 }
+
+Stream<DeviceTzDto> deviceTzEvents( {String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel deviceTzEventsChannel =
+      EventChannel('dev.flutter.pigeon.doros.DeviceEventsApi.deviceTzEvents$instanceName', pigeonMethodCodec);
+  return deviceTzEventsChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as DeviceTzDto;
+  });
+}
+    
+Stream<ControlStatusDto> controlStatusEvents( {String instanceName = ''}) {
+  if (instanceName.isNotEmpty) {
+    instanceName = '.$instanceName';
+  }
+  final EventChannel controlStatusEventsChannel =
+      EventChannel('dev.flutter.pigeon.doros.DeviceEventsApi.controlStatusEvents$instanceName', pigeonMethodCodec);
+  return controlStatusEventsChannel.receiveBroadcastStream().map((dynamic event) {
+    return event as ControlStatusDto;
+  });
+}
+    
 
 class ShipBridgeApi {
   /// Constructor for [ShipBridgeApi].  The [binaryMessenger] named argument is
@@ -903,100 +938,6 @@ class ShipBridgeApi {
       );
     } else {
       return (pigeonVar_replyList[0] as DeviceInfoDto?)!;
-    }
-  }
-
-  Future<String> getLog() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.getLog$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(null) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else if (pigeonVar_replyList[0] == null) {
-      throw PlatformException(
-        code: 'null-error',
-        message: 'Host platform returned null value for non-null return value.',
-      );
-    } else {
-      return (pigeonVar_replyList[0] as String?)!;
-    }
-  }
-
-  Future<void> clearLog() async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.clearLog$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(null) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else {
-      return;
-    }
-  }
-
-  /// Dart 쪽 진단 줄을 같은 로그에 붙인다 (M5 에서 Dart 로그로 이전)
-  Future<void> appendLog(List<String> lines) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.appendLog$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[lines]) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else {
-      return;
-    }
-  }
-
-  Future<void> reportError(String message, String? stack) async {
-    final String pigeonVar_channelName = 'dev.flutter.pigeon.doros.ShipBridgeApi.reportError$pigeonVar_messageChannelSuffix';
-    final BasicMessageChannel<Object?> pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final List<Object?>? pigeonVar_replyList =
-        await pigeonVar_channel.send(<Object?>[message, stack]) as List<Object?>?;
-    if (pigeonVar_replyList == null) {
-      throw _createConnectionError(pigeonVar_channelName);
-    } else if (pigeonVar_replyList.length > 1) {
-      throw PlatformException(
-        code: pigeonVar_replyList[0]! as String,
-        message: pigeonVar_replyList[1] as String?,
-        details: pigeonVar_replyList[2],
-      );
-    } else {
-      return;
     }
   }
 }
