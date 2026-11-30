@@ -55,6 +55,11 @@ for sym in \
   "com/sinseunghyeon/doros/WirelessAdb" \
   "com/sinseunghyeon/doros/PairingService" \
   "com/sinseunghyeon/doros/ShipAdminReceiver" \
+  "com/sinseunghyeon/doros/RootPriv" \
+  "com/sinseunghyeon/doros/ShipTimeController" \
+  "com/sinseunghyeon/doros/CrewControlApiImpl" \
+  "com/sinseunghyeon/doros/CrewPrefsKt" \
+  "com/sinseunghyeon/doros/DebugCommandReceiver" \
   "WRITE_SECURE_SETTINGS" \
   "io/sentry" \
   "SENTRY_DSN" \

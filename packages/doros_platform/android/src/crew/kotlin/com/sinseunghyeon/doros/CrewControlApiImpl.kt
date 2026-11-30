@@ -6,7 +6,7 @@ import android.provider.Settings
 
 /**
  * crew 전용 기기 시간대 제어 (Pigeon CrewControlApi).
- * 실제 연결·페어링·적용은 기존 FlavorBridge(crew) 로직을 그대로 쓴다.
+ * 연결·페어링은 FlavorBridge(crew), 적용은 ShipTimeController.applyZone 이 맡는다.
  * 블로킹 호출은 모두 PlatformHost 백그라운드 실행기에서 돈다.
  */
 class CrewControlApiImpl(
@@ -38,26 +38,10 @@ class CrewControlApiImpl(
 
     override fun apply(zoneId: String, budgetMs: Long, callback: (Result<ApplyResultDto>) -> Unit) =
         host.async(callback) {
-            val offsetMs = Zones.offsetMsOf(zoneId)
-            if (offsetMs == null) {
+            val out = ShipTimeController.applyZone(ctx, zoneId, budgetMs)
+            if (out == null) {
                 ApplyResultDto(ok = false, waiting = false, message = "알 수 없는 시간대: $zoneId", logLines = emptyList())
             } else {
-                val offset = offsetMs / 60_000
-                val p = Prefs(ctx)
-                // 오프셋 원본은 Dart(M4). 적용 대기 중 네이티브 재연결이 같은 zone 을 적용하도록 비춰 둔다
-                p.offsetMinutes = offset
-                p.setStatus(Prefs.STATE_PENDING, "적용 중…")
-                val out = FlavorBridge.applySystemZone(ctx, offset, zoneId, budgetMs)
-                p.pendingApply = out.waiting
-                p.setStatus(
-                    when {
-                        out.ok -> Prefs.STATE_OK
-                        out.waiting -> Prefs.STATE_WAITING
-                        else -> Prefs.STATE_FAIL
-                    },
-                    out.message,
-                )
-                if (out.waiting) FlavorBridge.onWaitingApply(ctx)
                 ApplyResultDto(ok = out.ok, waiting = out.waiting, message = out.message, logLines = emptyList())
             }
         }
@@ -157,8 +141,8 @@ class CrewControlApiImpl(
                 wirelessDebuggingEnabled = x["adbWifiEnabled"] == true,
                 deviceOwner = x["deviceOwner"] == true,
                 lastApplyOk = when (p.statusState) {
-                    Prefs.STATE_OK -> true
-                    Prefs.STATE_FAIL -> false
+                    ApplyState.OK -> true
+                    ApplyState.FAIL -> false
                     else -> null
                 },
                 lastApplyMessage = p.statusText.takeIf { it.isNotBlank() },

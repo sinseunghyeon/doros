@@ -121,8 +121,18 @@ object SysTz {
             ?: TimeZone.getDefault().id
 }
 
+/**
+ * 기존 `ship_time` SharedPreferences (공용, crew·store).
+ *
+ * 설정 원본은 Dart(SettingsRepository, `shared_preferences`) 다. 여기 남은 것은
+ * - 첫 실행 1회 이전용 읽기 (ShipBridgeApi.readLegacyPrefs)와 Dart 가 비춰 주는 미러
+ *   (crew 네이티브 재연결의 적용 대기 zone, 스냅샷이 없을 때의 위젯 폴백, crew debug 훅)
+ * - 루트 옵션 (`use_root`, 승현 님 결정으로 유지)
+ * - 네이티브 진단 버퍼 (Dart 가 drainNativeLog 로 가져감)
+ * 뿐이다. ADB·적용 상태 같은 crew 전용 값은 crew 소스셋의 CrewPrefs.kt (같은 파일, 확장 속성)에 있다.
+ */
 class Prefs(ctx: Context) {
-    private val sp = ctx.applicationContext.getSharedPreferences("ship_time", Context.MODE_PRIVATE)
+    internal val sp = ctx.applicationContext.getSharedPreferences("ship_time", Context.MODE_PRIVATE)
 
     var offsetMinutes: Int
         get() = when {
@@ -135,16 +145,11 @@ class Prefs(ctx: Context) {
             sp.edit().putInt(K_OFFSET_MIN, c).remove(K_OFFSET_HOURS).commit()
         }
 
-    var ddayTitle: String
-        get() = sp.getString(K_DDAY_TITLE, "") ?: ""
-        set(v) { sp.edit().putString(K_DDAY_TITLE, v.trim()).commit() }
+    /** 저장된 오프셋이 있는지 (없으면 [offsetMinutes] 는 기기 오프셋) */
+    val hasOffset: Boolean get() = sp.contains(K_OFFSET_MIN) || sp.contains(K_OFFSET_HOURS)
 
-    var ddayDate: String?
-        get() = sp.getString(K_DDAY_DATE, null)?.takeIf { it.isNotBlank() }
-        set(v) {
-            if (v.isNullOrBlank()) sp.edit().remove(K_DDAY_DATE).commit()
-            else sp.edit().putString(K_DDAY_DATE, v.trim()).commit()
-        }
+    val ddayTitle: String get() = sp.getString(K_DDAY_TITLE, "") ?: ""
+    val ddayDate: String? get() = sp.getString(K_DDAY_DATE, null)?.takeIf { it.isNotBlank() }
 
     fun setDday(title: String, date: String?) {
         val e = sp.edit()
@@ -164,54 +169,21 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean(K_SYNC, true)
         set(v) { sp.edit().putBoolean(K_SYNC, v).commit() }
 
+    /** 루트(su) 경로 사용 (crew 만 실제로 쓴다) */
     var useRoot: Boolean
         get() = sp.getBoolean(K_ROOT, false)
         set(v) { sp.edit().putBoolean(K_ROOT, v).commit() }
 
-    var autoAdb: Boolean
-        get() = sp.getBoolean(K_AUTO_ADB, true)
-        set(v) { sp.edit().putBoolean(K_AUTO_ADB, v).commit(); DeviceEvents.crewChanged() }
-
-    var adbEverConnected: Boolean
-        get() = sp.getBoolean(K_ADB_EVER, false)
-        set(v) { sp.edit().putBoolean(K_ADB_EVER, v).commit(); DeviceEvents.crewChanged() }
-
-    /**
-     * "Wi-Fi 없이도 동작" (TCP 5555). M5 보안 수정: 기본값 **끔**.
-     * 켜면 adbd 가 5555 에서 대기해 같은 Wi-Fi 의 다른 기기도 ADB 접속을 시도할 수 있다 (설정 화면에서 경고 후에만 켬).
-     */
-    var adbNoWifi: Boolean
-        get() = sp.getBoolean(K_ADB_NO_WIFI, DEFAULT_ADB_NO_WIFI)
-        set(v) { sp.edit().putBoolean(K_ADB_NO_WIFI, v).commit(); DeviceEvents.crewChanged() }
-
-    var pendingApply: Boolean
-        get() = sp.getBoolean(K_PENDING_APPLY, false)
-        set(v) { sp.edit().putBoolean(K_PENDING_APPLY, v).commit(); DeviceEvents.crewChanged() }
-
-    var usbDebugByApp: Boolean
-        get() = sp.getBoolean(K_USB_BY_APP, false)
-        set(v) { sp.edit().putBoolean(K_USB_BY_APP, v).commit() }
-
-    val statusState: Int get() = sp.getInt(K_STATUS_STATE, STATE_NONE)
-    val statusText: String get() = sp.getString(K_STATUS_TEXT, "") ?: ""
-
-    fun setStatus(state: Int, text: String) {
-        sp.edit().putInt(K_STATUS_STATE, state).putString(K_STATUS_TEXT, text).commit()
-        DeviceEvents.crewChanged()
-    }
-
     /**
      * 네이티브 진단 버퍼 (M5). 원본 로그는 Dart(DiagnosticLogRepository) 이고, 여기에는 앱이 꺼져 있을 때
      * (부팅·Wi-Fi 복귀·위젯·crew 적용) 쌓인 줄만 Dart 가 [drainLog] 로 가져갈 때까지 둔다.
-     * 페어링 코드처럼 6자리 숫자는 저장 전에 가린다. 외부로 보내지 않는다 (Sentry 제거).
+     * 페어링 코드처럼 6자리 숫자는 저장 전에 가린다. 외부로 보내지 않는다.
      */
-    val log: String get() = sp.getString(K_LOG, "") ?: ""
-
     fun appendLog(lines: List<String>) {
         if (lines.isEmpty()) return
         synchronized(LOG_LOCK) {
             val ts = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())
-            val prev = log.lines().filter { it.isNotBlank() }
+            val prev = logLines()
             val merged = (prev + "─── $ts ───" + lines.map { redactLine(it) })
                 .takeLast(MAX_LOG_LINES)
             sp.edit().putString(K_LOG, merged.joinToString("\n")).commit()
@@ -221,25 +193,14 @@ class Prefs(ctx: Context) {
 
     /** 버퍼를 줄 단위로 꺼내고 비운다 (Dart drainNativeLog) */
     fun drainLog(): List<String> = synchronized(LOG_LOCK) {
-        val lines = log.lines().filter { it.isNotBlank() }
+        val lines = logLines()
         if (lines.isNotEmpty()) sp.edit().remove(K_LOG).commit()
         lines
     }
 
-    fun clearLog() {
-        synchronized(LOG_LOCK) { sp.edit().remove(K_LOG).commit() }
-    }
+    private fun logLines(): List<String> = (sp.getString(K_LOG, "") ?: "").lines().filter { it.isNotBlank() }
 
     companion object {
-        const val STATE_NONE = 0
-        const val STATE_OK = 1
-        const val STATE_FAIL = 2
-        const val STATE_PENDING = 3
-        const val STATE_WAITING = 4
-
-        /** "Wi-Fi 없이도 동작"(TCP 5555) 기본값. M5 보안 수정으로 false */
-        const val DEFAULT_ADB_NO_WIFI = false
-
         private val LOG_LOCK = Any()
         private val SIX_DIGITS = Regex("""(?<!\d)\d{6}(?!\d)""")
 
@@ -253,22 +214,7 @@ class Prefs(ctx: Context) {
         private const val K_WIDGET_OPACITY = "widget_opacity"
         private const val K_SYNC = "sync"
         private const val K_ROOT = "use_root"
-        private const val K_AUTO_ADB = "auto_adb"
-        private const val K_ADB_EVER = "adb_ever_connected"
-        private const val K_ADB_NO_WIFI = "adb_no_wifi"
-        private const val K_PENDING_APPLY = "pending_apply"
-        private const val K_USB_BY_APP = "usb_debug_by_app"
-        private const val K_STATUS_STATE = "status_state"
-        private const val K_STATUS_TEXT = "status_text"
         private const val K_LOG = "log"
         private const val MAX_LOG_LINES = 400
     }
-}
-
-/** 남은 시간 예산 (위젯 브로드캐스트는 goAsync 로 약 10초 제한) */
-class Deadline(budgetMs: Long) {
-    private val end = System.currentTimeMillis() + budgetMs
-    fun remaining(): Long = (end - System.currentTimeMillis()).coerceAtLeast(0)
-    val expired get() = remaining() <= 0
-    fun cap(ms: Long) = minOf(ms, remaining()).coerceAtLeast(1)
 }

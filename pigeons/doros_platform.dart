@@ -5,9 +5,10 @@
 // - HostDeviceApi: 모든 빌드 (Android crew·store, iOS)
 // - CrewControlApi: Android crew 빌드만 등록 (store·iOS는 등록하지 않음)
 // - DeviceEventsApi (EventChannel, M5): 기기 시간대 변경, crew 연결 상태 변경. 5초 폴링 대신
-// - ShipBridgeApi: 이행용 잔여 브리지 (M4). 설정·오프셋·디데이·위젯 상태의 원본은 Dart
+// - ShipBridgeApi: 기존 ship_time prefs 브리지. 설정·오프셋·디데이·위젯 상태의 원본은 Dart
 //   (SettingsRepository + WidgetBridge), 진단 로그 원본도 Dart(DiagnosticLogRepository, M5).
-//   남은 것은 기존 ship_time prefs 1회 읽기·미러, 기기 정보, 루트 옵션뿐이며 M6 에서 없앤다.
+//   남은 것은 기존 값 1회 이전·미러(crew 앱 밖 재연결·위젯 폴백용), 기기 정보, 루트 옵션뿐이다
+//   (M6: 루트·Device Owner 를 유지하기로 해서 이 API 도 유지).
 
 import 'package:pigeon/pigeon.dart';
 

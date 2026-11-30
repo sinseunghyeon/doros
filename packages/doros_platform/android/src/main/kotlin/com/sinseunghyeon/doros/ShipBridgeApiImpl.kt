@@ -4,21 +4,32 @@ import android.content.Context
 import android.os.Build
 
 /**
- * M4 잔여 이행용 브리지 (Pigeon ShipBridgeApi).
+ * 기존 `ship_time` prefs 브리지 (Pigeon ShipBridgeApi, 모든 flavor).
  *
- * 선박 시간 오프셋·디데이·위젯 불투명도·동기화 설정과 적용 순서는 이제 Dart 가 원본이다
- * (SettingsRepository + WidgetBridge + DevicePlatform.control.apply). 여기 남은 것은
- * - 기존 `ship_time` prefs 1회 읽기(이전)와 미러 (crew 네이티브 재연결·디버그 훅·위젯 폴백용)
- * - 기기 정보, 루트 옵션
- * 뿐이며 M6(죽은 Kotlin 삭제)에서 없앤다. 진단 로그는 M5 에서 Dart 로 옮겼다 (HostDeviceApi.drainNativeLog).
- * 오류 보고(Sentry)는 M5 에서 없앴다 — Dart CrashReporter(Crashlytics).
+ * 설정·오프셋·디데이·위젯 상태의 원본은 Dart 다 (SettingsRepository + WidgetBridge + ShipTimeService).
+ * M6 이후 여기 남은 것은 아래뿐이다.
+ * - [readLegacyPrefs]: 기존 사용자 값 1회 이전
+ * - [mirrorLegacyPrefs]: Dart 설정을 비춰 둔다. crew 의 앱 밖 재연결(WirelessAdb.onAdbReady → 적용 대기)과
+ *   스냅샷이 아직 없을 때의 위젯 폴백, crewDebug 훅이 같은 값을 보게 한다
+ * - [getDeviceInfo], [setUseRoot]: 기기 정보와 루트 옵션 (루트·Device Owner 경로는 승현 님 결정으로 유지)
  */
 class ShipBridgeApiImpl(
     private val ctx: Context,
     private val host: PlatformHost,
 ) : ShipBridgeApi {
 
-    override fun readLegacyPrefs(): LegacyPrefsDto = legacy(ctx)
+    override fun readLegacyPrefs(): LegacyPrefsDto {
+        val p = Prefs(ctx)
+        return LegacyPrefsDto(
+            offsetMinutes = p.offsetMinutes.toLong(),
+            hasOffset = p.hasOffset,
+            ddayTitle = p.ddayTitle,
+            ddayDate = p.ddayDate,
+            widgetOpacity = p.widgetOpacity.toLong(),
+            sync = p.sync,
+            useRoot = p.useRoot,
+        )
+    }
 
     override fun mirrorLegacyPrefs(prefs: LegacyPrefsDto) {
         val p = Prefs(ctx)
@@ -27,46 +38,22 @@ class ShipBridgeApiImpl(
         p.sync = prefs.sync
         p.widgetOpacity = prefs.widgetOpacity.toInt()
         p.setDday(prefs.ddayTitle, prefs.ddayDate)
-        // 표시 전용이 된 값은 네이티브 재연결 때 예전 zone 을 적용하지 않도록 대기를 푼다
-        if (!prefs.sync || !FlavorBridge.isCrew || Zones.zoneId(o) == null) {
-            p.pendingApply = false
-            p.setStatus(Prefs.STATE_NONE, "표시 전용")
-        }
+        FlavorBridge.onSettingsMirrored(ctx, o, prefs.sync)
     }
 
-    override fun getDeviceInfo(): DeviceInfoDto = deviceInfo(ctx)
+    override fun getDeviceInfo(): DeviceInfoDto = deviceInfo()
 
     override fun setUseRoot(enabled: Boolean, callback: (Result<DeviceInfoDto>) -> Unit) =
         host.async(callback) {
             FlavorBridge.setUseRoot(ctx, enabled)
-            deviceInfo(ctx)
+            deviceInfo()
         }
 
-    companion object {
-        private const val K_OFFSET_MIN = "offset_min"
-        private const val K_OFFSET_HOURS = "offset"
-
-        /** 기존 `ship_time` prefs 값 (저장된 오프셋이 없으면 기존 Prefs 처럼 기기 오프셋) */
-        fun legacy(ctx: Context): LegacyPrefsDto {
-            val p = Prefs(ctx)
-            val sp = ctx.applicationContext.getSharedPreferences("ship_time", Context.MODE_PRIVATE)
-            return LegacyPrefsDto(
-                offsetMinutes = p.offsetMinutes.toLong(),
-                hasOffset = sp.contains(K_OFFSET_MIN) || sp.contains(K_OFFSET_HOURS),
-                ddayTitle = p.ddayTitle,
-                ddayDate = p.ddayDate,
-                widgetOpacity = p.widgetOpacity.toLong(),
-                sync = p.sync,
-                useRoot = p.useRoot,
-            )
-        }
-
-        fun deviceInfo(ctx: Context): DeviceInfoDto = DeviceInfoDto(
-            sdk = Build.VERSION.SDK_INT.toLong(),
-            release = Build.VERSION.RELEASE ?: "",
-            device = "${Build.MANUFACTURER} ${Build.MODEL}",
-            useRoot = Prefs(ctx).useRoot,
-            rootVerified = FlavorBridge.rootVerified(),
-        )
-    }
+    private fun deviceInfo(): DeviceInfoDto = DeviceInfoDto(
+        sdk = Build.VERSION.SDK_INT.toLong(),
+        release = Build.VERSION.RELEASE ?: "",
+        device = "${Build.MANUFACTURER} ${Build.MODEL}",
+        useRoot = Prefs(ctx).useRoot,
+        rootVerified = FlavorBridge.rootVerified(),
+    )
 }

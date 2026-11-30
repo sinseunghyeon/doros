@@ -11,6 +11,8 @@
 #   WIPE=1            AVD 데이터 초기화 후 부팅
 #   USE_SERIAL=emulator-5554   이미 켜져 있는 에뮬레이터/기기에서 바로 테스트 (이미지·AVD 단계 생략)
 #   AVD_NAME=Pixel_8_API_35    Android Studio 에서 만든 기존 AVD 사용 (이미지 설치 생략)
+#   RUN_INTEGRATION=1 시나리오 뒤에 Flutter integration_test/ (위젯 ± Dart 경로·플랫폼 채널)도 같은 기기에서 실행
+#                     (앱을 테스트 빌드로 다시 설치한다. 결과는 통과/실패 1건으로 센다)
 #
 # 하는 일 (API 레벨마다)
 #   1. system image 설치 + AVD 생성 (shiptime_api<N>)
@@ -20,7 +22,8 @@
 #      google_apis 에뮬레이터: adb root → adbd 가 :5555 로 대기하고 ro.adb.secure=0 이라
 #      앱의 ADB 경로(autoConnect 실패 → 5555 폴백)가 페어링 없이 붙는다 → 자동
 #      그 외(Play 이미지·실기기): 앱에서 직접 ADB 연결 후 Enter (SKIP_CONNECT=1 이면 생략)
-#   5. 위젯 버튼과 같은 경로로 ±1h / 오프셋 지정 시나리오 실행
+#   5. crewDebug DebugCommandReceiver 로 ±1h / 오프셋 지정 시나리오 실행
+#      (crew 네이티브 적용 코드 = Dart CrewControlApi.apply 와 같은 FlavorBridge.applySystemZone)
 #      → 매 단계 persist.sys.timezone 이 기대값인지, 기기 UTC 가 틀어지지 않았는지 검사
 #   6. 결과 요약 + 로그 저장 (build/emulator-test/)
 # ─────────────────────────────────────────────────────────────────────────────
@@ -337,6 +340,16 @@ for API in "${APIS[@]}"; do
 
   # 상세 로그(앱 내부 진단 로그) 저장
   A shell run-as "$PKG" cat shared_prefs/ship_time.xml >"$OUT/api$API.prefs.xml" 2>/dev/null
+
+  # Flutter integration_test (선택): 위젯 ± 의 Dart 경로와 실제 플랫폼 채널
+  if [ "${RUN_INTEGRATION:-0}" = 1 ]; then
+    info "integration_test 실행 (flutter test integration_test --flavor crew -d $SERIAL)"
+    if (cd "$ROOT" && flutter test integration_test --flavor crew -d "$SERIAL") >"$OUT/api$API.integration.log" 2>&1; then
+      PASS=$((PASS + 1)); printf '  %s✓%s integration_test\n' "$c_g" "$c_0"
+    else
+      FAIL=$((FAIL + 1)); printf '  %s✗%s integration_test (로그: %s)\n' "$c_r" "$c_0" "$OUT/api$API.integration.log"
+    fi
+  fi
 
   SUMMARY+=("$LABEL: 통과 $PASS / 실패 $FAIL")
   if [ "${KEEP_EMULATOR:-0}" != 1 ] && [ -z "${USE_SERIAL:-}" ]; then

@@ -45,7 +45,7 @@ final wifiStatusSourceProvider =
 final wifiConnectedProvider = StreamProvider.autoDispose<bool>(
     (ref) => ref.watch(wifiStatusSourceProvider).watch());
 
-/// 잔여 이행용 네이티브 브리지 (기존 prefs 미러·기기 정보). M6 에서 제거
+/// 기존 `ship_time` prefs 브리지 (1회 이전·미러·기기 정보·루트 옵션)
 final shipBridgeProvider = Provider<ShipBridge>((ref) => PigeonShipBridge());
 
 /// 현재 시각 (epoch ms). 테스트에서 고정한다

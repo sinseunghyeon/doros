@@ -19,11 +19,12 @@ final class DeviceInfo {
   final bool? rootVerified;
 }
 
-/// M4 잔여 이행용 브리지. 설정·오프셋·디데이·위젯 상태의 원본은 Dart
-/// ([SettingsRepository] + `WidgetBridge`)로 옮겨졌고, 여기 남은 것은
-/// 기존 `ship_time` prefs 1회 읽기·미러, 기기 정보, 루트 옵션뿐이다.
-/// 진단 로그는 M5 에서 Dart(`DiagnosticLogRepository`)로, 오류 보고는 `CrashReporter`(Crashlytics)로 옮겼다.
-/// M6(죽은 Kotlin 삭제)에서 없앤다.
+/// 기존 `ship_time` prefs 브리지. 설정·오프셋·디데이·위젯 상태의 원본은 Dart
+/// ([SettingsRepository] + `WidgetBridge`)이고, 여기 남은 것은
+/// 기존 값 1회 읽기(이전)·미러, 기기 정보, 루트 옵션뿐이다.
+/// 미러는 crew 네이티브의 앱 밖 재연결(적용 대기 zone)과 스냅샷이 없을 때의 위젯 폴백이 같은 값을 보게 한다.
+/// 진단 로그는 `DiagnosticLogRepository`, 오류 보고는 `CrashReporter`(Crashlytics)가 맡는다.
+/// (M6: 루트·Device Owner 를 유지하기로 해서 이 브리지도 유지)
 abstract class ShipBridge {
   /// 기존 네이티브 prefs (첫 실행 이전용)
   Future<LegacySettings?> readLegacy();

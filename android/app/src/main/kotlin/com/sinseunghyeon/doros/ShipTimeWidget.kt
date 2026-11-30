@@ -13,7 +13,6 @@ import android.widget.RemoteViews
 import es.antonborri.home_widget.HomeWidgetBackgroundIntent
 import es.antonborri.home_widget.HomeWidgetPlugin
 import org.json.JSONArray
-import kotlin.concurrent.thread
 
 /**
  * 홈 화면 위젯 (M4).
@@ -23,7 +22,8 @@ import kotlin.concurrent.thread
  *   - 상태는 시스템 시간대 오프셋과 `clock_zone` 오프셋이 같은지로 status_match / status_mismatch
  *   - 스냅샷이 아직 없으면(`v` 없음 — 업데이트 직후 앱을 열기 전) 기존 Prefs 경로로 그린다
  * 버튼: `doros://widget/adjust?delta=±60/±30` 를 home_widget 백그라운드 콜백(Dart)으로 보낸다.
- *   Dart 콜백이 아직 등록되지 않았으면(handle 0) 기존 ShipTimeController 경로를 쓴다.
+ *   Dart 콜백이 아직 등록되지 않았으면(handle 0, 업데이트 후 앱을 열기 전) 버튼이 앱을 연다.
+ *   오프셋 계산·적용은 모두 Dart 가 한다 (M6: 위젯의 네이티브 조정 경로 삭제).
  */
 open class ShipTimeWidget : AppWidgetProvider() {
 
@@ -48,19 +48,11 @@ open class ShipTimeWidget : AppWidgetProvider() {
                         WidgetUpdater.adjustIntent(ctx, delta).send()
                         return
                     } catch (_: Throwable) {
-                        // 아래 기존 경로
                     }
                 }
-                // 브로드캐스트는 goAsync 로 약 10초까지 연장 가능
-                val pending = goAsync()
-                thread(name = "ship-time-adjust") {
-                    try {
-                        ShipTimeController.adjust(ctx, delta, budgetMs = 8000)
-                    } catch (_: Throwable) {
-                    } finally {
-                        pending.finish()
-                    }
-                }
+                // Dart 콜백이 아직 없음(업데이트 후 앱을 한 번도 열지 않음): 네이티브 조정 경로는 M6 에서 없앴다.
+                // 다시 그려서 버튼을 "앱 열기"로 바꾼다
+                WidgetUpdater.updateAll(ctx)
             }
             Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED, ACTION_DAY_TICK -> WidgetUpdater.updateAll(ctx)
             else -> super.onReceive(ctx, intent)
@@ -261,35 +253,31 @@ object WidgetUpdater {
         return listOf(Dday.label(days), p.ddayTitle).filter { it.isNotBlank() }.joinToString(" ")
     }
 
+    /** 스냅샷이 없을 때: 적용 상태는 Dart 가 알므로 시스템 시간대와 맞는지만 본다 */
     private fun statusOf(p: Prefs, o: Int): Pair<String, Int> {
         if (!p.sync) return "표시 전용" to R.color.widget_sub
         if (Zones.zoneId(o) == null) return "표시 전용" to R.color.status_warn
-        return when (p.statusState) {
-            Prefs.STATE_PENDING -> "적용 중…" to R.color.status_warn
-            Prefs.STATE_WAITING -> "적용 대기" to R.color.status_warn
-            Prefs.STATE_FAIL -> "적용 실패" to R.color.status_fail
-            else -> {
-                val sysMs = Zones.offsetMsOf(SysTz.current())
-                if (sysMs == o * 60_000) "시스템 연동" to R.color.status_ok
-                else "기기 시계와 다름" to R.color.status_warn
-            }
-        }
+        val sysMs = Zones.offsetMsOf(SysTz.current())
+        return if (sysMs == o * 60_000) "시스템 연동" to R.color.status_ok
+        else "기기 시계와 다름" to R.color.status_warn
     }
 
     // ── 공통 ──────────────────────────────────────────────────────────────
 
     private fun bindButtons(ctx: Context, v: RemoteViews, dart: Boolean) {
-        fun btn(delta: Int, action: String, req: Int): PendingIntent =
-            if (dart) adjustIntent(ctx, delta) else actionIntent(ctx, action, req)
-        v.setOnClickPendingIntent(R.id.btn_minus, btn(-60, ShipTimeWidget.ACTION_MINUS, 1))
-        v.setOnClickPendingIntent(R.id.btn_plus, btn(60, ShipTimeWidget.ACTION_PLUS, 2))
-        v.setOnClickPendingIntent(R.id.btn_minus30, btn(-30, ShipTimeWidget.ACTION_MINUS30, 4))
-        v.setOnClickPendingIntent(R.id.btn_plus30, btn(30, ShipTimeWidget.ACTION_PLUS30, 5))
-        val open = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        v.setOnClickPendingIntent(
-            R.id.clock_area,
-            PendingIntent.getActivity(ctx, 3, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+        val open = PendingIntent.getActivity(
+            ctx,
+            3,
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // Dart 콜백이 없으면(업데이트 후 앱을 열기 전) ± 버튼도 앱을 연다. 열리면 콜백이 등록되고 다시 그려진다
+        fun btn(delta: Int): PendingIntent = if (dart) adjustIntent(ctx, delta) else open
+        v.setOnClickPendingIntent(R.id.btn_minus, btn(-60))
+        v.setOnClickPendingIntent(R.id.btn_plus, btn(60))
+        v.setOnClickPendingIntent(R.id.btn_minus30, btn(-30))
+        v.setOnClickPendingIntent(R.id.btn_plus30, btn(30))
+        v.setOnClickPendingIntent(R.id.clock_area, open)
     }
 
     private fun actionIntent(ctx: Context, action: String, req: Int): PendingIntent {

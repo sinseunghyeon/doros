@@ -1,13 +1,14 @@
-# Ship Time — 선박 시간 위젯
+# 도로스 (Doros) — 선박 시간 위젯
 
-> 기기에 설치되는 앱 이름은 **도로스**입니다. (패키지 `com.sinseunghyeon.doros`)
+> 저장소 `sinseunghyeon/doros` · 앱 이름 **도로스**
+> Android 빌드는 두 가지입니다: **crew**(지인용, `com.sinseunghyeon.doros.crew`) · **store**(스토어판, `com.sinseunghyeon.doros`)
 
 홈 화면 위젯의 **[−1h] [−30m] [+30m] [+1h]** 버튼 한 번으로 선박 시간을 조정합니다.
-**무선 디버깅(ADB)**이 연결되어 있으면 **기기 시스템 시간대도 같이** 바꿉니다.
-루트·Device Owner 없이, 구글 계정이 있는 기기에서도 동작합니다.
+**crew** 빌드는 **무선 디버깅(ADB)**이 연결되어 있으면 **기기 시스템 시간대도 같이** 바꿉니다 (루트·Device Owner 경로도 선택 사항으로 지원).
+**store** 빌드는 기기 시간대를 바꾸지 않고, 선박 시간 표시와 기기 설정 안내만 합니다.
 
 - 기기 시계(UTC)는 건드리지 않고 **시간대만** `Etc/GMT±N`으로 바꿉니다. 그래서 UTC 기준이 틀어지지 않습니다.
-- 처음 한 번만 **알림에서 6자리 페어링 코드**를 입력하면 됩니다. 이후에는 재부팅해도 앱이 무선 디버깅을 **자동으로 켜고 다시 연결**합니다.
+- 처음 한 번만 **알림에서 6자리 페어링 코드**를 입력하면 됩니다. 이후에는 재부팅해도 앱이 무선 디버깅을 **자동으로 켜고 다시 연결**합니다 (crew).
 - 권한이 없거나 Wi-Fi가 없어도 위젯은 "표시 전용"으로 동작합니다. 위젯의 TextClock이 선박 시간을 표시합니다.
 - **30분 단위**도 조정할 수 있습니다. 다만 시스템 시간대는 tzdata에 있는 ID만 받으므로, DST 없는 실제 시간대가 있는 값만 기기 시간대까지 바꿉니다.
 
@@ -26,36 +27,46 @@
 
 ## 구조
 
+**Dart 가 앱의 주인이고, 네이티브는 얇게** 둡니다. 상태·시간대 계산·디데이·적용 판단·저장·위젯 스냅샷·진단 로그는 모두 Dart 에 있고,
+Kotlin 은 Flutter 나 공개 패키지가 못 하는 일(시스템 시간대 바꾸기, 위젯 RemoteViews 그리기, 시간대 변경 이벤트)만 합니다.
+
 ```
-lib/
-  main.dart             진입점 + 크래시 로깅
-  app.dart              MaterialApp / 테마
-  root_shell.dart       하단 탭 셸 (시간 · 설정 · 기록)
-  ship_controller.dart  앱 전역 상태 (폴링, busy, 토스트)
-  native.dart           MethodChannel 래퍼 (shiptime/native) + ShipState
-  pages/                home_page(시계·±1h/±30m·디데이) / settings_page(ADB 연결·페어링·위젯 투명도) / log_page(진단 로그)
-  cat.dart, ui.dart, app_colors.dart   마스코트·포맷 유틸·색상
-android/app/src/main/kotlin/com/sinseunghyeon/doros/
-  Core.kt                Zones(분 단위 오프셋↔zoneId), Dday, Prefs, Hidden(숨김 API), SysTz
-  ErrorReport.kt         진단 로그·예외를 Sentry로 전송 (DSN 없으면 꺼짐)
-  Priv.kt                Priv 인터페이스 / RootPriv (선택 폴백)
-  AdbPriv.kt             ★ 무선 디버깅(ADB)으로 셸 명령 실행
-  ShipAdbManager.kt      libadb-android 연결·키 관리
-  ShipTimeController.kt  ★ 시간대 변경 로직 (전략 순차 시도 + 검증 + 로그)
-  ShipTimeWidget.kt      AppWidgetProvider + RemoteViews 갱신(디데이·배경 투명도·자정 갱신 알람) + DeviceAdminReceiver
-  PairingService.kt      알림으로 페어링 (포트 mDNS 탐색 + 알림 입력칸으로 코드 수신)
-  WirelessAdb.kt         무선 디버깅 자동 켜기 + Wi-Fi 연결 감시(WifiAvailableReceiver) / BootReceiver / AdbKeepAliveJob
-  MainActivity.kt        MethodChannel 핸들러
-android/app/src/debug/.../DebugCommandReceiver.kt   debug 빌드 전용 테스트 훅 (아래 "에뮬레이터 테스트")
-android/app/src/main/res/layout/widget_ship_time(_large).xml   위젯 레이아웃 (기본 / 큰 고양이)
-test/widget_test.dart   Dart 단위 테스트 (ShipState 파싱, 포맷)
-tool/emulator_test.sh   에뮬레이터 시나리오 테스트
+lib/                                   Flutter (MVVM + Riverpod)
+  main.dart                            진입점: ProviderScope, flavor 에 맞는 DevicePlatform, Crashlytics, 위젯 콜백 등록
+  app/providers.dart                   Riverpod Provider (Repository·DevicePlatform·스트림)
+  pages/*_page.dart + *_view_model.dart  화면(시간·설정·기록)과 화면당 ViewModel(Notifier)
+  core/time/                           순수 Dart 도메인: 오프셋·zoneId·30분 표, 디데이
+  core/widget/widget_snapshot.dart     위젯 스냅샷(home_widget 키) 만들기
+  core/crash/crash_reporter.dart       firebase_crashlytics (크래시·치명 오류만)
+  core/logging/redact.dart             6자리 코드·토큰 가리기
+  data/settings_repository.dart        설정 원본 (shared_preferences, 기존 네이티브 값 1회 이전)
+  data/diagnostic_log_repository.dart  진단 로그 원본 (기기에만 저장)
+  features/watch/application/ship_time_service.dart  오프셋 저장 → 스냅샷 → (crew) apply(zoneId)
+  background/widget_callback.dart      위젯 ± 버튼의 백그라운드 콜백 (HomeWidgetBackgroundIntent)
+  platform/                            DevicePlatform 인터페이스: Crew / Guide(store·iOS) / Fake, WidgetBridge, Pigeon 래퍼
+pigeons/doros_platform.dart            네이티브 계약 (Pigeon). 생성물은 직접 고치지 않음
+packages/doros_platform/               로컬 플러그인 (Pigeon 구현)
+  android/src/main/      공용: DorosPlatformPlugin, HostDeviceApiImpl, DeviceEvents(시간대·crew 상태 이벤트),
+                         ShipBridgeApiImpl(기존 ship_time prefs 이전·미러·루트 옵션), Core.kt(Zones·Dday·SysTz·Prefs)
+  android/src/crew/      crew 전용: CrewControlApiImpl, ShipTimeController(apply), FlavorBridge(적용 전략),
+                         AdbPriv·ShipAdbManager(ADB), WirelessAdb(Boot·Wi-Fi·KeepAlive), PairingService,
+                         Priv/RootPriv(루트), ShipAdminReceiver + res/xml/device_admin.xml(Device Owner), CrewPrefs
+  android/src/store/     store: FlavorBridge 빈 훅뿐 (ADB·보안 설정 권한·Sentry 없음)
+  ios/Classes/           Swift 플러그인 (iOS 네이티브는 진행 중)
+android/app/src/main/.../ShipTimeWidget.kt   위젯 Provider: Dart 스냅샷을 RemoteViews 로 그리기 + 자정 갱신
+android/app/src/crewDebug/.../DebugCommandReceiver.kt   crew debug 전용 에뮬레이터 테스트 훅
+integration_test/                      기기에서 도는 Flutter 통합 테스트
+test/                                  Dart 단위 테스트 (Dart·Kotlin 공통 벡터 test/fixtures/time_dday_vectors.json 포함)
+tool/emulator_test.sh                  에뮬레이터 시나리오 테스트 (실제 시스템 시간대 변경)
+tool/check_store_apk.sh                store APK 에 crew·Sentry 코드가 없는지 검사
 ```
 
-위젯 버튼은 앱이 꺼져 있어도 동작해야 하므로 실제 로직은 Kotlin(`ShipTimeController`)에 있습니다.
-Flutter 앱도 같은 함수를 MethodChannel로 호출합니다.
+- **위젯 버튼**은 `doros://widget/adjust?delta=±60/±30` 을 `home_widget` 백그라운드 콜백으로 보내고, Dart(`ShipTimeService`)가 앱이 꺼져 있어도 처리합니다.
+  업데이트 후 앱을 아직 한 번도 열지 않았다면 버튼이 앱을 엽니다 (열면 콜백이 등록됩니다).
+- **폴링 없음**: 기기 시간대 변경·crew 연결 상태·Wi-Fi(`connectivity_plus`)·설정 변경은 모두 스트림으로 받습니다.
+- **기존 사용자 값**: 첫 실행 때 예전 네이티브 `ship_time` 설정을 한 번 옮깁니다. 이후에도 Dart 가 값을 `ship_time` 에 비춰 두어, 앱이 꺼진 상태의 crew 재연결(적용 대기)과 스냅샷이 없을 때의 위젯이 같은 값을 봅니다.
 
-## 시스템 시간대 변경 전략 (버전 호환)
+## 시스템 시간대 변경 전략 (crew)
 
 순서대로 시도하고, 각 단계가 끝날 때마다 `persist.sys.timezone`을 읽어 **실제로 바뀌었는지 검증**합니다.
 
@@ -69,17 +80,16 @@ Flutter 앱도 같은 함수를 MethodChannel로 호출합니다.
 적용하기 전에 자동 시간대를 끕니다 (`cmd time_zone_detector set_auto_detection_enabled false`, `settings put global auto_time_zone 0`).
 자동 시간대가 켜져 있으면 네트워크/GPS가 다시 덮어쓰기 때문입니다.
 
-어느 단계에서 실패했는지는 앱의 **진단 로그**에 남습니다.
-release 빌드에 Sentry DSN이 있으면 그 로그는 개발자에게도 전달됩니다. 아래 "오류 보고"를 보세요.
+어느 단계에서 실패했는지는 앱의 **진단 로그**(기록 탭)에 남습니다. 진단 로그는 이 기기에만 저장되고 밖으로 보내지 않습니다.
 
-## 친구 폰 설정 (무선 디버깅)
+## 친구 폰 설정 (crew, 무선 디버깅)
 
 1. 설정 > 휴대전화 정보 > 소프트웨어 정보 > **빌드번호 7번 탭** → 개발자 옵션 활성화
 2. **Wi-Fi에 연결한 상태에서** 개발자 옵션 > **무선 디버깅** 켜기 → **"이 네트워크에서 항상 허용"** 체크
-3. Ship Time 앱 > 설정 탭 > **페어링** → 앱이 무선 디버깅 화면을 엽니다
+3. 도로스 앱 > 설정 탭 > **페어링** → 앱이 무선 디버깅 화면을 엽니다
 4. **"페어링 코드로 기기 페어링"** 을 누르고, 화면에 뜬 6자리 코드를 **알림을 내려 "코드 입력"** 에 넣습니다
    (설정 화면을 벗어나지 않아도 됩니다. 포트는 앱이 자동으로 찾습니다)
-5. 홈 화면 길게 누르기 > 위젯 > Ship Time 추가
+5. 홈 화면 길게 누르기 > 위젯 > 도로스 추가
 
 알림 권한을 거부했다면 "코드 직접 입력"으로 포트와 코드를 앱에 입력할 수 있습니다.
 
@@ -89,22 +99,21 @@ release 빌드에 Sentry DSN이 있으면 그 로그는 개발자에게도 전�
 그 뒤로는 다음과 같이 동작합니다.
 
 - 부팅 후, 그리고 **Wi-Fi가 다시 연결될 때마다** 앱이 무선 디버깅을 직접 켜고 다시 연결합니다 (`WifiAvailableReceiver`). 인터넷이 안 되는 선내 Wi-Fi에서도 동작하고, Wi-Fi가 있는 동안에는 30분마다 연결을 점검합니다.
-  (예전에는 JobScheduler의 "인터넷 확인 + 비종량제" 조건을 써서 인터넷이 없는 Wi-Fi에서는 재연결 작업이 실행되지 않았습니다.
-  지금은 Wi-Fi 연결 이벤트를 받는 즉시 처리하므로, 앱을 오래 열지 않아 대기 버킷이 낮아져도 밀리지 않습니다.)
-- 위젯을 눌렀을 때 무선 디버깅이 꺼져 있으면 앱이 켜고 바로 적용합니다.
 - 연결이 없을 때 바꾼 시간은 **"적용 대기"** 로 저장했다가, 다시 연결되면 자동으로 적용합니다.
 - 12시간마다 한 번 접속해 둡니다 (`AdbKeepAliveJob`). 시스템은 7일 동안 접속이 없는 키를 지우기 때문입니다 (`adb_allowed_connection_time` 기본값).
 - 설정 탭의 **"무선 디버깅 자동 켜기"** 로 끌 수 있습니다.
+- **연결 해제** 때 "보안 설정 권한도 돌려주기"를 고르면 `pm revoke … WRITE_SECURE_SETTINGS` 까지 합니다.
 
 조건 (AOSP `AdbDebuggingManager` 동작):
 - 무선 디버깅은 Wi-Fi에서만 켜집니다. **Wi-Fi가 꺼지거나 끊기거나 다른 AP로 옮기면 시스템이 강제로 끕니다.**
 - "항상 허용"은 **AP(BSSID)마다** 저장됩니다. 선내처럼 AP가 여러 대면 처음 붙는 AP에서 뜨는 확인 창에서 "항상 허용"을 한 번씩 눌러야 합니다 (페어링은 다시 할 필요 없음).
 
 > 자동 켜기를 쓰면 신뢰한 Wi-Fi에서 무선 디버깅이 켜진 상태로 유지됩니다. 페어링된 키가 있어야 접속할 수 있지만, 원하지 않으면 스위치로 끄세요.
+> ADB 키 파일과 앱 설정은 기기 백업에서 제외됩니다.
 
-### Wi-Fi 없이도 동작 (실험)
+### Wi-Fi 없이도 동작 (실험, 기본 꺼짐)
 
-선내 Wi-Fi가 끊기거나 데이터 로밍·eSIM으로 바뀌면 무선 디버깅이 꺼져서 시간대를 바꿀 수 없었습니다. 이 옵션(기본 켜짐)은 다음과 같이 동작합니다.
+선내 Wi-Fi가 끊기거나 데이터 로밍·eSIM으로 바뀌면 무선 디버깅이 꺼져서 시간대를 바꿀 수 없습니다. 이 옵션은 **기본 꺼짐**이고, 켤 때 경고 창에서 확인을 받습니다. 켜면 다음과 같이 동작합니다.
 
 1. ADB에 연결되면 **USB 디버깅을 켜고**(`adb_enabled=1`) adbd를 **TCP 5555**로도 띄웁니다 (`tcpip:5555`).
    시스템(`AdbService`)은 USB·무선 디버깅이 **둘 다** 꺼질 때만 adbd를 멈추므로, Wi-Fi가 끊겨도 adbd는 살아 있습니다.
@@ -114,13 +123,16 @@ release 빌드에 Sentry DSN이 있으면 그 로그는 개발자에게도 전�
 - **5555 대기는 재부팅하면 풀립니다.** 재부팅 후에는 Wi-Fi에서 한 번 다시 연결돼야 합니다 (자동). USB 디버깅은 스위치를 끌 때까지 켜져 있습니다.
 - **5555 포트는 모든 네트워크에 열립니다** (`service.adb.listen_addrs`는 shell이 설정할 수 없어 루프백 전용으로 만들 수 없음).
   처음 보는 기기가 접속하면 허용 창이 뜨므로 모르는 요청은 거부하세요. **이미 "항상 허용"한 PC는 창 없이 접속할 수 있습니다.**
-- Wi-Fi 감시는 일회성 콜백이라 처리 후 30분 뒤에 다시 등록합니다. 그 사이의 AP 이동·재접속은 다음 점검이나 위젯 버튼에서 처리됩니다 (절전 중에는 더 늦어질 수 있음).
 - USB 디버깅이 켜져 있으면 일부 금융 앱이 실행을 거부할 수 있습니다. 스위치를 끄면 5555 대기를 해제하고, 앱이 켰던 USB 디버깅도 끕니다.
+
+### (선택) 루트
+
+루팅된 기기는 설정 탭의 "루트(su) 사용"을 켜면 ADB 가 없을 때 `su` 로 적용합니다.
 
 ### (선택) Device Owner — 공장초기화된 기기 / 계정이 없는 기기 전용
 
 ```bash
-adb shell dpm set-device-owner com.sinseunghyeon.doros/.ShipAdminReceiver
+adb shell dpm set-device-owner com.sinseunghyeon.doros.crew/com.sinseunghyeon.doros.ShipAdminReceiver
 ```
 
 구글 계정이 있으면 등록할 수 없습니다. 이 앱의 기본 경로는 **무선 디버깅**입니다.
@@ -128,46 +140,51 @@ adb shell dpm set-device-owner com.sinseunghyeon.doros/.ShipAdminReceiver
 ## 빌드
 
 ```bash
-cd doros   # 로컬 폴더 이름은 아직 ship_time 일 수 있음
-flutter create --platforms=android --org com.sinseunghyeon .   # 빠진 파일만 생성
 flutter pub get
-flutter build apk --release
-# → build/app/outputs/flutter-apk/app-release.apk
+flutter build apk --release --flavor crew     # → build/app/outputs/flutter-apk/app-crew-release.apk
+flutter build apk --release --flavor store    # → app-store-release.apk
+bash tool/check_store_apk.sh build/app/outputs/flutter-apk/app-store-release.apk
 ```
 
-- release 빌드는 debug 키로 서명돼 있어서 바로 설치할 수 있습니다.
+- release 빌드는 debug 키로 서명돼 있어서 바로 설치할 수 있습니다 (Play 스토어용은 별도 keystore 필요).
+- `libadb-android`는 JitPack에서 받습니다 (`android/build.gradle.kts`에 jitpack 저장소). crew 에만 들어갑니다.
+- 네이티브 계약을 바꾸면 `dart run pigeon --input pigeons/doros_platform.dart` 로 다시 생성합니다.
 
-### iOS (개발 시작 단계)
+### 검증
+
+```bash
+flutter analyze                                              # 0건
+flutter test                                                 # Dart 단위 테스트
+(cd android && ./gradlew testCrewDebugUnitTest testStoreDebugUnitTest)   # Kotlin 공통 벡터 테스트
+flutter build apk --debug --flavor crew
+flutter build apk --debug --flavor store
+bash tool/check_store_apk.sh                                 # store APK 에 ADB·WRITE_SECURE_SETTINGS·루트·Device Owner·Sentry 없음
+SKIP_CONNECT=1 tool/emulator_test.sh                         # 에뮬레이터 API 33·35 시간대 시나리오
+```
+
+### iOS (진행 중)
 
 ```bash
 flutter build ios --debug --no-codesign      # 기기용 빌드 확인
 flutter run -d "iPhone 15 Pro"               # 시뮬레이터 실행
 ```
 
-- 번들 ID `com.sinseunghyeon.doros`, 앱 이름 도로스, 최소 iOS 15.0.
 - `flutter build ios --simulator`는 Flutter 3.38 + Xcode 27 조합에서 실패합니다. 시뮬레이터는 `flutter run`을 쓰세요.
-- iOS 네이티브 구현이 아직 없어 앱이 로딩 화면에서 멈춥니다.
-- `libadb-android`는 JitPack에서 받습니다 (`android/build.gradle.kts`에 jitpack 저장소).
+- iOS 는 기기 시간대를 바꿀 수 없어 store 와 같이 설정 안내(GuideDevicePlatform)로 동작합니다. WidgetKit 위젯은 다음 단계(M7)입니다.
 
-## 오류 보고 (Sentry)
+## 오류 보고 (Crashlytics)
 
-진단 로그에 줄이 쌓일 때마다 **release** 빌드가 그 묶음을 Sentry로 보냅니다. 위젯만 눌러 앱 화면이 꺼져 있어도 Kotlin에서 바로 보냅니다. `✗` 로 시작하는 실패, 성공(`✓`) 없이 남은 예외·시간 초과는 error이고, 성공·적용 대기·연결 기록은 info입니다. Wi-Fi 감시·재연결·페어링에서 로그로 남지 않는 예외와, 앱이 열려 있을 때의 Flutter 예외도 error로 보냅니다. debug 빌드와 에뮬레이터 테스트는 보내지 않습니다.
-
-보내는 내용: 진단 로그 묶음, 예외, 기기 모델, Android 버전. `코드` 뒤의 숫자(페어링 코드)는 지우고, 화면 캡처는 보내지 않습니다. DSN이 켜져 있으면 기록 탭과 설정 문구에 "실패 기록은 개발자에게 전달됩니다"가 나옵니다. Sentry 알림을 error만 켜면 성공 기록은 쌓이되 알림은 실패일 때만 옵니다.
-
-켜려면 [Sentry](https://sentry.io)에서 Android 프로젝트를 만들고, DSN을 `android/local.properties`에 넣은 뒤 **release**로 다시 빌드합니다. 이 파일은 git에 올라가지 않습니다.
-
-```
-sentry.dsn=https://<key>@<org>.ingest.sentry.io/<project>
-```
-
-DSN이 없으면 앱 동작은 그대로이고 전송만 하지 않습니다.
+크래시와 치명 오류만 `firebase_crashlytics` 로 보냅니다 (store 포함). 시간대·위치·상태 같은 값은 넣지 않고, 6자리 코드·토큰은 가립니다.
+`android/app/google-services.json` 이 없으면 Crashlytics 는 조용히 꺼지고 앱 동작은 그대로입니다. 이 파일은 git 에 올리지 않습니다.
+예전 Sentry(DSN) 전송은 없앴습니다. 진단 로그(기록 탭)는 기기에만 남습니다.
 
 ## 에뮬레이터 테스트
 
 ```bash
-tool/emulator_test.sh              # 기본: API 33, 35
+SKIP_CONNECT=1 tool/emulator_test.sh          # 기본: API 33, 35 (crew debug APK)
 KEEP_EMULATOR=1 tool/emulator_test.sh 35
+RUN_INTEGRATION=1 SKIP_CONNECT=1 tool/emulator_test.sh   # 시나리오 뒤에 integration_test/ 도 실행
+flutter test integration_test --flavor crew -d emulator-5554   # 통합 테스트만
 ```
 
 `google_apis` 이미지 에뮬레이터에서는 스크립트가 `adb root`를 실행합니다. 그러면 adbd가 `:5555`에서 인증 없이(`ro.adb.secure=0`) 대기하므로,
@@ -175,13 +192,23 @@ KEEP_EMULATOR=1 tool/emulator_test.sh 35
 Play Store 이미지나 실기기에서는 앱에서 직접 ADB를 연결한 뒤 Enter를 누르세요 (`SKIP_CONNECT=1`이면 이 단계를 건너뜁니다).
 API 30 에뮬레이터는 adbd가 TCP 포트를 열지 않아 자동 연결이 되지 않습니다. 그래서 기본 대상에서 뺐습니다 (Android 11은 실기기에서 확인하세요).
 
-스크립트는 시간대 변경 시나리오만 검증합니다. 알림 페어링과 자동 복구는 아래 debug 명령으로 수동 확인합니다
-(API 35 에뮬레이터에서 확인 완료. 실제 재부팅·제조사별 알림 UI는 실기기에서 확인 필요).
+두 가지 테스트가 나눠 맡습니다.
+- **`tool/emulator_test.sh` + `DebugCommandReceiver`** (crew **debug** 빌드에만 있음, store·release 에는 없음): adb 브로드캐스트만으로 24개 시나리오(±1h·±30m·상한/하한·30분 시간대·표시 전용·자동 시간대 꺼짐)를 헤드리스로 빠르게 돌리고, 매 단계 실제 `persist.sys.timezone` 을 확인합니다.
+  적용은 앱과 같은 crew 네이티브 코드(`ShipTimeController` → `FlavorBridge.applySystemZone`)를 씁니다.
+- **`integration_test/`**: 위젯 ± 버튼의 Dart 경로(`handleWidgetUri` → `ShipTimeService`)를 실제 `shared_preferences`·`home_widget` 저장소로, 플랫폼 채널(Pigeon `HostDeviceApi`)을 실제 기기에서 확인합니다.
+  `--dart-define=DOROS_IT_APPLY=true` 를 주면 crew 의 실제 `CrewControlApi.apply` 로 기기 시간대까지 바꿔 봅니다.
+
+`DebugCommandReceiver` 를 integration_test 로 완전히 옮기지 않은 이유: integration_test 는 실행할 때마다 테스트 APK 를 다시 빌드·설치해야 하고,
+에뮬레이터 adbd 연결·자동 시간대·`persist.sys.timezone` 확인을 셸에서 단계마다 섞어 보는 지금 시나리오(API 33·35 24/24)를 그대로 재현하기 어렵습니다.
+그래서 훅은 crew debug 에만 남기고, Dart 쪽 경로는 integration_test 로 따로 검증합니다.
+
+알림 페어링과 자동 복구는 아래 debug 명령으로 수동 확인합니다 (실제 재부팅·제조사별 알림 UI는 실기기에서 확인 필요).
 
 ```bash
-# debug 훅: 위젯 버튼과 같은 경로로 실행하고 결과를 logcat 한 줄(RESULT ...)로 남김
-CMD() { adb shell am broadcast -f 268435488 -n com.sinseunghyeon.doros/.DebugCommandReceiver \
-          -a com.sinseunghyeon.doros.debug.CMD --es id 1 "$@"; }
+# crew debug 훅: 결과를 logcat 한 줄(RESULT ...)로 남김
+CMD() { adb shell am broadcast -f 268435488 \
+          -n com.sinseunghyeon.doros.crew/com.sinseunghyeon.doros.DebugCommandReceiver \
+          -a com.sinseunghyeon.doros.crew.debug.CMD --es id 1 "$@"; }
 CMD --es cmd plus                         # +1h  (minus, plus30, minus30, reapply, state, sync_on, sync_off)
 CMD --es cmd set --ei offset 9            # UTC+9 지정
 CMD --es cmd set --ei offset_min 330      # UTC+5:30 지정 (분 단위)
