@@ -1,3 +1,7 @@
+import 'dst_free_cities.dart';
+
+export 'dst_free_cities.dart' show DstFreeCity, kDstFreeCities, dstFreeCityFor;
+
 typedef OffsetMinutes = int;
 
 const int kMinOffsetMinutes = -12 * 60; // -720
@@ -67,46 +71,14 @@ int _floorDiv(int a, int b) {
 
 // ───────────────────────── 대표 도시 ─────────────────────────
 
-/// 오프셋별로 설정 앱에서 고르기 쉬운, 일광 절약 시간(DST)이 없는 대표 도시.
-/// 30분 단위 중 시스템 시간대가 있는 값과 정시 값만 있다.
-const Map<OffsetMinutes, String> kRepresentativeCities = {
-  -660: '파고파고',
-  -600: '호놀룰루',
-  -570: '마르키즈 제도',
-  -540: '감비에 제도',
-  -480: '핏케언 제도',
-  -420: '피닉스',
-  -360: '과테말라시티',
-  -300: '파나마',
-  -240: '카라카스',
-  -180: '부에노스아이레스',
-  -120: '페르난두지노로냐',
-  -60: '프라이아',
-  0: '레이캬비크',
-  60: '라고스',
-  120: '요하네스버그',
-  180: '모스크바',
-  210: '테헤란',
-  240: '두바이',
-  270: '카불',
-  300: '카라치',
-  330: '콜카타',
-  360: '다카',
-  390: '양곤',
-  420: '방콕',
-  480: '싱가포르',
-  540: '서울',
-  570: '다윈',
-  600: '브리즈번',
-  660: '누메아',
-  720: '마주로',
-};
-
-/// 오프셋 → 설정 앱에서 고르기 쉬운, DST 없는 대표 도시 이름.
-/// 예: +540 → "서울", +480 → "싱가포르", -300 → "파나마".
-/// -12, +13/+14, 일부 30분 값처럼 쓸 도시가 없으면 null (앱에서만 표시).
-String? representativeCity(OffsetMinutes minutes) =>
-    kRepresentativeCities[minutes];
+/// 오프셋 → 설정 앱에서 고르기 쉬운, DST 없는 대표 도시 이름 (한국어).
+/// 예: +540 → "서울", +480 → "싱가포르", -300 → "보고타".
+/// 설정 앱에서 고를 도시가 없으면 null (UTC−12, 세계에서 쓰지 않는 30분 값 — 앱에서만 표시).
+/// 전체 표(IANA id·영문·병기 도시)는 `dst_free_cities.dart` 의 [kDstFreeCities].
+String? representativeCity(OffsetMinutes minutes) {
+  final c = dstFreeCityFor(minutes);
+  return c != null && c.pickableInSettings ? c.nameKo : null;
+}
 
 // ───────────────────────── 시간대 선택 ─────────────────────────
 

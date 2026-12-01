@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:doros/core/ui/doros_widgets.dart';
 import 'package:doros/app.dart';
 import 'package:doros/app/providers.dart';
 import 'package:doros/core/crash/crash_reporter.dart';
@@ -12,8 +13,8 @@ import 'package:doros/core/logging/redact.dart';
 import 'package:doros/core/ship/ship_snapshot.dart';
 import 'package:doros/data/diagnostic_log_repository.dart';
 import 'package:doros/data/settings_repository.dart';
-import 'package:doros/pages/log_view_model.dart';
-import 'package:doros/pages/settings_view_model.dart';
+import 'package:doros/features/settings/presentation/log_view_model.dart';
+import 'package:doros/features/settings/presentation/settings_view_model.dart';
 import 'package:doros/platform/crew_device_platform.dart';
 import 'package:doros/platform/device_platform.dart';
 import 'package:doros/platform/fake_device_platform.dart';
@@ -435,7 +436,7 @@ void main() {
           ProviderScope(overrides: d.overrides, child: const ShipTimeApp()));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.text('설정'));
+      await tester.tap(find.byKey(const ValueKey('tab-settings')));
       await tester.pump(const Duration(milliseconds: 300));
       return (d, control);
     }
@@ -445,11 +446,23 @@ void main() {
       await tester.pump(const Duration(seconds: 4));
     }
 
+    /// 설정 › 고급 설정 (연결 상세 · 해제)
+    Future<void> openAdvanced(WidgetTester tester) async {
+      await tester
+          .ensureVisible(find.byKey(const ValueKey('settings-advanced')));
+      await tester.tap(find.byKey(const ValueKey('settings-advanced')));
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('"Wi-Fi 없이도 동작" 켜기: 경고 → 취소하면 그대로, 확인하면 켠다', (tester) async {
       final (_, control) = await pump(tester);
-      final sw = find.widgetWithText(SwitchListTile, 'Wi-Fi 없이도 동작 (실험)');
+      final sw = find.byKey(const ValueKey('crew-no-wifi'));
+      final swState =
+          find.descendant(of: sw, matching: find.byType(DorosSwitch));
       await tester.ensureVisible(sw);
-      expect(tester.widget<SwitchListTile>(sw).value, isFalse);
+      expect(find.descendant(of: sw, matching: find.text('Wi‑Fi 없이도 바꾸기 (실험)')),
+          findsOneWidget);
+      expect(tester.widget<DorosSwitch>(swState).value, isFalse);
 
       await tester.tap(sw);
       await tester.pumpAndSettle();
@@ -464,7 +477,7 @@ void main() {
       await tester.tap(find.text('위험을 알고 켜기'));
       await tester.pumpAndSettle();
       expect(control.calls, contains('setOptions:null:true'));
-      expect(tester.widget<SwitchListTile>(sw).value, isTrue);
+      expect(tester.widget<DorosSwitch>(swState).value, isTrue);
 
       // 끌 때는 경고 없이 바로
       await tester.tap(sw);
@@ -476,6 +489,7 @@ void main() {
 
     testWidgets('연결 해제: 확인 다이얼로그에서 보안 설정 권한 회수를 고른다', (tester) async {
       final (_, control) = await pump(tester);
+      await openAdvanced(tester);
       await tester.tap(find.text('연결 해제'));
       await tester.pumpAndSettle();
       expect(find.text('연결을 해제할까요?'), findsOneWidget);
@@ -493,6 +507,9 @@ void main() {
           initial: const ControlStatus(
               phase: ControlPhase.idle, wifiConnected: true),
           wifi: false);
+      expect(find.text('연결이 끊겼어요'), findsOneWidget);
+      expect(find.textContaining('Wi‑Fi에 연결되면 다시 연결할게요'), findsOneWidget);
+      await openAdvanced(tester);
       expect(find.text('미연결 (Wi-Fi 없음)'), findsOneWidget);
       await unmount(tester);
     });

@@ -29,6 +29,15 @@ crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사�
   WidgetKit 확장 `ios/DorosWidget/`(kind `DorosWidget`: 작게·중간·잠금화면 3종)은 Dart 스냅샷 키(`WidgetKeys`)를 App Group `UserDefaults` 에서 읽어 그리기만 한다.
   중간 위젯 `-1시간`/`+1시간`은 `DorosAdjustIntent`(Runner·확장 두 타깃) → `HomeWidgetBackgroundWorker.run(url:appGroup:)` → 같은 Dart 콜백.
   Dart 는 iOS 에서 `HomeWidget.setAppGroupId` 를 isolate 마다 먼저 부른다(`ensureHomeWidgetAppGroup`).
+- **UI (Phase 1.5, Direction 3)**: `lib/app/app_shell.dart` 가 역할 게이트 + `DorosTabBar`. 항해사 시간/사람/일정/설정, 가족·친구 시간/사람/설정
+  (`UserRole.tabs`, `decisions.md` 순서). 색·글자·간격·모서리는 `app/theme/doros_theme.dart` 토큰만 쓰고, 바텀시트는 `core/ui/doros_sheet.dart` 의 `DorosSheet` 슬롯을 쓴다.
+  진단 로그는 설정 › 진단 기록 하위 화면. crew 전용 설정(ADB·Wi-Fi 없이·루트)은 `capabilities.deviceTzControl` 일 때만 보인다.
+- 도메인·저장소 클래스(`features/*/domain`, `data/`, `core/`)는 Riverpod 을 import 하지 않는다 (위젯 isolate 에서도 쓴다).
+- 설정 스키마 2 (`kSettingsSchemaVersion`): `doros.user_role`, `doros.ddays`(JSON), `doros.dday_primary_id`, `doros.watch_schedules`(JSON).
+  대표 디데이는 항상 예전 키 `doros.dday_title`/`doros.dday_date` 에 비춘다 (위젯 스냅샷·네이티브 미러 호환). 새 설치는 역할 없음 → 역할 고르기, 기존 설치는 항해사.
+- 유료 예정 기능은 `core/entitlements/entitlements.dart` 로만 판단한다. 테스트 기간 기본 해제, `--dart-define=DOROS_LOCK_PAID_FEATURES=true` 로 잠금.
+  그룹 무료 3명은 테스트 해제와 상관없이 유지.
+- DST 없는 대표 도시 표(`core/time/dst_free_cities.dart`)를 고치면 `test/core/dst_free_cities_test.dart`(timezone 패키지 tzdata 로 2025~2028 확인)를 돌린다.
 - 시간 계산을 바꾸면 Dart·Kotlin 공통 벡터(`test/fixtures/time_dday_vectors.json`)를 같이 고치고 양쪽 테스트를 돌린다.
 
 ## 오류 보고·보안
@@ -67,4 +76,5 @@ crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사�
 - 커밋: 한국어 제목 한 줄 + 빈 줄 + 변경 요약 bullet. 작업은 브랜치 → PR → `main`.
 - push: 원격은 SSH 별칭 `github-sinseunghyeon`(sinseunghyeon 계정). 이 Mac 의 기본 SSH 키는 다른 계정이다.
 - `android/local.properties`(SDK 경로 등)와 `google-services.json` 은 커밋하지 않는다.
-- 사용자에게 보이는 문구를 바꾸면 README.md 와 앱 안내(`lib/pages/settings_page.dart`)를 함께 맞춘다.
+- 사용자에게 보이는 문구를 바꾸면 README.md 와 앱 안내(`lib/features/settings/presentation/`, `lib/features/device_tz/presentation/`)를 함께 맞춘다.
+- 문구는 해요체, 고양이 말투(~냥) 금지. 마스코트는 빈 화면(120)과 적용 완료 시트에만.

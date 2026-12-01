@@ -7,6 +7,8 @@ import '../core/ship/ship_snapshot.dart';
 import '../core/time/zones.dart';
 import '../data/diagnostic_log_repository.dart';
 import '../features/watch/application/ship_time_service.dart';
+import '../features/schedule/domain/dday_entry.dart';
+import '../features/schedule/domain/watch_schedule.dart';
 import '../features/watch/domain/ship_settings.dart';
 import '../platform/device_platform.dart';
 import '../platform/ship_bridge.dart';
@@ -169,7 +171,8 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
   /// 이벤트로 바뀐 값만 다시 조립한다 (직전 동작 결과는 유지)
   void _recompose() {
     if (_disposed || state.snapshot == null) return;
-    _set(state.copyWith(snapshot: _compose(control: state.control, keepLast: true)));
+    _set(state.copyWith(
+        snapshot: _compose(control: state.control, keepLast: true)));
   }
 
   /// 네이티브 진단 버퍼를 Dart 로그로 옮긴다 (동시에 여러 번 불려도 한 번만)
@@ -186,7 +189,9 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
 
   /// 설정·기기 상태로 화면용 스냅샷을 만든다 (계산은 모두 Dart)
   ShipSnapshot _compose(
-      {ControlStatus? control, ShipActionResult? result, bool keepLast = false}) {
+      {ControlStatus? control,
+      ShipActionResult? result,
+      bool keepLast = false}) {
     final s = ref.read(settingsRepositoryProvider).current();
     final o = s.shipOffsetMinutes;
     final zone = systemZoneId(o);
@@ -314,6 +319,14 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
 
   Future<void> setWidgetOpacity(int percent) =>
       run(() => _service.setWidgetOpacity(percent));
+
+  /// 일정 여러 개 저장 (대표 일정 → 위젯). [ArgumentError] 는 토스트로 보인다
+  Future<void> saveDdays(List<DdayEntry> entries, {String? primaryId}) =>
+      run(() => _service.saveDdays(entries, primaryId: primaryId));
+
+  /// 반복 당직 저장
+  Future<void> saveWatchSchedules(List<WatchSchedule> schedules) =>
+      run(() => _service.saveWatchSchedules(schedules));
 
   Future<void> setSync(bool enabled) =>
       run(() => _service.setSync(enabled), resetStatus: true);

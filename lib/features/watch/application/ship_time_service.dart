@@ -8,6 +8,8 @@ import '../../../data/settings_repository.dart';
 import '../../../platform/device_platform.dart';
 import '../../../platform/ship_bridge.dart';
 import '../../../platform/widget_bridge.dart';
+import '../../schedule/domain/dday_entry.dart';
+import '../../schedule/domain/watch_schedule.dart';
 import '../domain/ship_settings.dart';
 
 /// 동작 하나의 결과. [message] 가 있으면 화면이 토스트로 보인다.
@@ -154,6 +156,29 @@ class ShipTimeService {
         await settings.setDday(title, date);
         await _mirror();
         await pushWidget();
+        return ShipActionResult.quiet;
+      });
+
+  /// 일정 여러 개 저장 (1.5단계). 대표 일정은 기존 디데이 키에 비춰서 위젯·네이티브 미러에 그대로 간다.
+  /// [primaryId] 가 없거나 목록에 없으면 선박 시간 기준 가장 가까운 다가오는 일정.
+  Future<ShipActionResult> saveDdays(List<DdayEntry> entries,
+          {String? primaryId}) =>
+      _serial(() async {
+        final s = settings.current();
+        final primary = resolvePrimaryDday(entries,
+            pinnedId: primaryId,
+            nowMs: _nowMs(),
+            shipOffsetMinutes: s.shipOffsetMinutes);
+        await settings.saveDdays(entries, primaryId: primary?.id);
+        await _mirror();
+        await pushWidget();
+        return ShipActionResult.quiet;
+      });
+
+  /// 반복 당직 저장 (위젯에는 아직 보이지 않는다 — 3단계 상태 공유·Live Activity 에서 씀)
+  Future<ShipActionResult> saveWatchSchedules(List<WatchSchedule> schedules) =>
+      _serial(() async {
+        await settings.saveWatchSchedules(schedules);
         return ShipActionResult.quiet;
       });
 
