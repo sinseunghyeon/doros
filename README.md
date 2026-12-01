@@ -22,7 +22,18 @@
   | UTC+9:30 | `Australia/Darwin` |
 
   나머지 30분 값(예: UTC+1:30)은 위젯과 앱에만 표시하고 기기 시계는 바꾸지 않습니다 (상태: "표시 전용").
-- **디데이**: 시간 탭에서 제목(예: 입항)과 날짜를 하나 등록하면 앱과 위젯 머리글에 `D-12 입항`처럼 표시됩니다. 날짜는 선박 시간 기준으로 세고, 위젯은 선박 시간 자정에 갱신됩니다 (비정확 알람이라 몇 분 늦을 수 있음).
+- **탭 (1.5단계)**: 처음 실행 때 역할을 고릅니다 (설정 › 역할에서 바꿈. 업데이트한 기존 사용자는 항해사로 시작).
+  - 항해사: **시간 / 사람 / 일정 / 설정** — 탭 순서는 `decisions.md`·디자인 스펙(Direction 3)을 따릅니다.
+  - 가족·친구: **시간 / 사람 / 설정** (일정은 3단계에서 항해사가 공유한 것만 보임).
+  - 예전 '기록' 탭은 **설정 › 진단 기록**(뒤로가기 있는 하위 화면)으로 옮겼습니다.
+- **디데이 (일정 탭)**: 입항·하선·기타 일정을 여러 개 등록하고, 그중 하나를 **대표(위젯에 표시)** 로 고릅니다. 대표 일정이 앱과 위젯 머리글에 `D-12 부산 입항`처럼 표시됩니다.
+  고르지 않으면 가장 가까운 다가오는 일정이 대표입니다. 날짜는 선박 시간 기준으로 세고, 위젯은 선박 시간 자정에 갱신됩니다 (비정확 알람이라 몇 분 늦을 수 있음).
+  예전 단일 디데이는 목록의 첫 일정으로 그대로 이어지고, 대표 일정은 계속 예전 키(`doros.dday_title`/`doros.dday_date`)에도 비춰 둡니다.
+- **반복 당직 (일정 탭)**: 4시간 교대·6시간 교대·일과(08–12·13–17)·직접 입력. 선박 시간 기준으로 지금 당직인지·다음 당직이 언제인지 계산합니다.
+- **유료 예정 기능**: 디데이 2개 이상과 반복 당직은 `Entitlements` 로 막을 수 있게 해 두었고, **테스트 기간에는 모두 열려 있습니다**.
+  잠근 상태를 보려면 `--dart-define=DOROS_LOCK_PAID_FEATURES=true`. 그룹은 무료 3명까지(3단계).
+- **기기 시계 맞추기 (store·iOS)**: 시간 탭 안내 카드와 설정 › 시간대별 추천 도시에서, 오프셋마다 **서머타임이 없는 대표 도시**를 알려주고 날짜·시간 설정을 엽니다
+  (예: UTC+9 서울, UTC+3 리야드, UTC−5 보고타, UTC+13 누쿠알로파, UTC+14 키리티마티. UTC−12 는 사람이 사는 도시가 없어 앱·위젯에만 표시).
 - **위젯 투명도**: 설정 탭의 "위젯 배경 불투명도"(0~100%)로 위젯 배경만 투명하게 합니다. 글자와 버튼은 그대로입니다.
 
 ## 구조
@@ -33,9 +44,19 @@ Kotlin 은 Flutter 나 공개 패키지가 못 하는 일(시스템 시간대 �
 ```
 lib/                                   Flutter (MVVM + Riverpod)
   main.dart                            진입점: ProviderScope, flavor 에 맞는 DevicePlatform, Crashlytics, 위젯 콜백 등록
-  app/providers.dart                   Riverpod Provider (Repository·DevicePlatform·스트림)
-  pages/*_page.dart + *_view_model.dart  화면(시간·설정·기록)과 화면당 ViewModel(Notifier)
-  core/time/                           순수 Dart 도메인: 오프셋·zoneId·30분 표, 디데이
+  app.dart                             MaterialApp (Direction 3 라이트/다크 테마, 시스템 따라감)
+  app/app_shell.dart                   역할 게이트(처음 실행 시 역할 고르기) + 커스텀 하단 탭 + 스낵바·생명주기
+  app/providers.dart                   Riverpod Provider (Repository·DevicePlatform·스트림·Entitlements·역할·현재 탭)
+  app/theme/doros_theme.dart           디자인 토큰: DorosColors(라이트/다크)·DorosType(Pretendard, tnum)·DorosSpace·DorosRadii
+  core/ui/                             DorosSheet(공통 바텀시트 슬롯), DorosTabBar, LargeTitle·SectionHeader·EmptyState·마스코트
+  core/entitlements/entitlements.dart  유료 예정 기능 게이트 (테스트 기간 해제, 그룹 무료 3명)
+  core/time/                           순수 Dart 도메인: 오프셋·zoneId·30분 표, 디데이, DST 없는 대표 도시 표(dst_free_cities.dart)
+  features/watch/presentation/         시간 탭: TimeScreen + TimeViewModel, 시간대 시트, 시간 눈금, 가족용 빈 시간 화면
+  features/schedule/                   일정 탭: domain(DdayEntry·WatchSchedule·다음 당직 계산) + presentation(ScheduleViewModel, 편집 화면)
+  features/people/presentation/        사람 탭 (1.5단계는 빈 화면. 그룹 연결은 3단계)
+  features/settings/presentation/      설정 탭 + SettingsViewModel, crew 기기 시간대 섹션, 진단 기록(LogViewModel)
+  features/device_tz/                  store·iOS 기기 시간대 직접 변경 안내, 시간대별 추천 도시 표
+  features/onboarding/                 UserRole(항해사/가족·친구)·AppTab, 역할 고르기 화면
   core/widget/widget_snapshot.dart     위젯 스냅샷(home_widget 키) 만들기
   core/crash/crash_reporter.dart       firebase_crashlytics (크래시·치명 오류만)
   core/logging/redact.dart             6자리 코드·토큰 가리기
@@ -81,13 +102,13 @@ tool/check_store_apk.sh                store APK 에 crew·Sentry 코드가 없�
 적용하기 전에 자동 시간대를 끕니다 (`cmd time_zone_detector set_auto_detection_enabled false`, `settings put global auto_time_zone 0`).
 자동 시간대가 켜져 있으면 네트워크/GPS가 다시 덮어쓰기 때문입니다.
 
-어느 단계에서 실패했는지는 앱의 **진단 로그**(기록 탭)에 남습니다. 진단 로그는 이 기기에만 저장되고 밖으로 보내지 않습니다.
+어느 단계에서 실패했는지는 앱의 **진단 기록**(설정 › 진단 기록)에 남습니다. 진단 로그는 이 기기에만 저장되고 밖으로 보내지 않습니다.
 
 ## 친구 폰 설정 (crew, 무선 디버깅)
 
 1. 설정 > 휴대전화 정보 > 소프트웨어 정보 > **빌드번호 7번 탭** → 개발자 옵션 활성화
 2. **Wi-Fi에 연결한 상태에서** 개발자 옵션 > **무선 디버깅** 켜기 → **"이 네트워크에서 항상 허용"** 체크
-3. 도로스 앱 > 설정 탭 > **페어링** → 앱이 무선 디버깅 화면을 엽니다
+3. 도로스 앱 > 설정 탭 > 시간대 > **페어링** → 앱이 무선 디버깅 화면을 엽니다
 4. **"페어링 코드로 기기 페어링"** 을 누르고, 화면에 뜬 6자리 코드를 **알림을 내려 "코드 입력"** 에 넣습니다
    (설정 화면을 벗어나지 않아도 됩니다. 포트는 앱이 자동으로 찾습니다)
 5. 홈 화면 길게 누르기 > 위젯 > 도로스 추가
@@ -181,7 +202,7 @@ flutter run -d "iPhone 15 Pro"               # 시뮬레이터 실행
 
 크래시와 치명 오류만 `firebase_crashlytics` 로 보냅니다 (store 포함). 시간대·위치·상태 같은 값은 넣지 않고, 6자리 코드·토큰은 가립니다.
 `android/app/google-services.json` 이 없으면 Crashlytics 는 조용히 꺼지고 앱 동작은 그대로입니다. 이 파일은 git 에 올리지 않습니다.
-예전 Sentry(DSN) 전송은 없앴습니다. 진단 로그(기록 탭)는 기기에만 남습니다.
+예전 Sentry(DSN) 전송은 없앴습니다. 진단 기록(설정 › 진단 기록)은 기기에만 남습니다.
 
 ## 에뮬레이터 테스트
 

@@ -8,9 +8,9 @@ import 'package:doros/core/ship/ship_snapshot.dart';
 import 'package:doros/data/diagnostic_log_repository.dart';
 import 'package:doros/data/settings_repository.dart';
 import 'package:doros/features/watch/domain/ship_settings.dart';
-import 'package:doros/pages/home_view_model.dart';
-import 'package:doros/pages/log_view_model.dart';
-import 'package:doros/pages/settings_view_model.dart';
+import 'package:doros/features/settings/presentation/log_view_model.dart';
+import 'package:doros/features/settings/presentation/settings_view_model.dart';
+import 'package:doros/features/watch/presentation/time_view_model.dart';
 import 'package:doros/platform/crew_device_platform.dart';
 import 'package:doros/platform/device_platform.dart';
 import 'package:doros/platform/device_platform_factory.dart';
@@ -312,7 +312,8 @@ void main() {
 
   group('Riverpod ViewModel (ProviderContainer override)', () {
     test('ShipControllerNotifier: 첫 조회 → 설정·기기 정보·로그 스냅샷, 위젯 갱신', () async {
-      final d = _Deps(log: InMemoryDiagnosticLogRepository(initial: ['a', 'b']));
+      final d =
+          _Deps(log: InMemoryDiagnosticLogRepository(initial: ['a', 'b']));
       final c = _container(d);
       expect(c.read(shipStateProvider).snapshot, isNull);
       await _load(c);
@@ -478,24 +479,22 @@ void main() {
       expect(c.read(shipStateProvider).snapshot!.rootVerified, isTrue);
     });
 
-    test('HomeViewModel: adjust 는 고양이를 움직이고 오프셋을 바꾼다', () async {
+    test('TimeViewModel: adjust 는 오프셋을 바꾸고 끝값을 알려준다', () async {
       final c = _container(_Deps());
       await _load(c);
-      c.listen(homeViewModelProvider, (_, __) {});
-      final before = c.read(homeViewModelProvider);
-      expect(before.bumpTick, 0);
-      expect(before.catLine, HomeViewModel.initialCatLine);
-      expect(before.bubble, HomeViewModel.initialCatLine);
-      await c.read(homeViewModelProvider.notifier).adjust(-30);
-      final after = c.read(homeViewModelProvider);
-      expect(after.bumpTick, 1);
-      expect(HomeViewModel.catLines, contains(after.catLine));
+      c.listen(timeViewModelProvider, (_, __) {});
+      final before = c.read(timeViewModelProvider);
+      expect(before.snapshot?.offsetMinutes, 540);
+      expect(before.hasControl, isFalse);
+      expect(before.recommendedCity?.nameKo, '서울');
+      await c.read(timeViewModelProvider.notifier).adjust(-30);
+      final after = c.read(timeViewModelProvider);
       expect(after.snapshot?.offsetMinutes, 510);
       expect(after.atMin, isFalse);
-      await c.read(homeViewModelProvider.notifier).setOffset(-720);
-      expect(c.read(homeViewModelProvider).atMin, isTrue);
-      // 공유 상태가 바뀌어도 말풍선은 유지
-      expect(c.read(homeViewModelProvider).catLine, after.catLine);
+      await c.read(timeViewModelProvider.notifier).setOffset(-720);
+      expect(c.read(timeViewModelProvider).atMin, isTrue);
+      await c.read(timeViewModelProvider.notifier).setOffset(840);
+      expect(c.read(timeViewModelProvider).atMax, isTrue);
     });
 
     test('SettingsViewModel: store 는 제어 없음', () async {
@@ -594,17 +593,23 @@ void main() {
       return d;
     }
 
-    testWidgets('3탭과 시간 탭이 그대로 보인다', (tester) async {
-      final d = await pumpApp(tester);
-      expect(find.text('도로스'), findsOneWidget);
-      expect(find.text('SHIP TIME'), findsOneWidget);
-      expect(find.text('시간'), findsOneWidget);
-      expect(find.text('설정'), findsOneWidget);
-      expect(find.text('기록'), findsOneWidget);
-      expect(find.text('+1h'), findsOneWidget);
-      expect(find.text('−30m'), findsOneWidget);
+    Future<void> tapTab(WidgetTester tester, String name) async {
+      await tester.tap(find.byKey(ValueKey('tab-$name')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
 
-      await tester.tap(find.text('+1h'));
+    testWidgets('항해사 4탭(시간/사람/일정/설정)과 시간 탭 조정', (tester) async {
+      final d = await pumpApp(tester);
+      for (final t in ['time', 'people', 'schedule', 'settings']) {
+        expect(find.byKey(ValueKey('tab-$t')), findsOneWidget);
+      }
+      expect(find.text('기록'), findsNothing);
+      expect(find.byKey(const ValueKey('ship-clock')), findsOneWidget);
+      expect(find.text('+1시간'), findsOneWidget);
+      expect(find.text('−30분'), findsOneWidget);
+
+      await tester.tap(find.text('+1시간'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(d.settings.shipOffset(), 600);
@@ -614,25 +619,43 @@ void main() {
       await _unmount(tester);
     });
 
-    testWidgets('설정·기록 탭 (store: ADB 버튼 비활성)', (tester) async {
+    testWidgets('설정 (store): 기기 제어 없음 · 추천 도시 · 진단 기록 하위 화면', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await pumpApp(tester);
-      await tester.tap(find.text('설정'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('연결 상태'), findsOneWidget);
-      expect(find.text('Android 11 이상 필요'), findsOneWidget);
-      final connect = tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, 'ADB 연결'));
-      expect(connect.onPressed, isNull);
+      await tapTab(tester, 'settings');
+      expect(find.text('연결 상태'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'ADB 연결'), findsNothing);
+      expect(find.text('시간대별 추천 도시'), findsOneWidget);
+      expect(find.text('기기 시간대 맞추는 방법'), findsOneWidget);
 
-      await tester.tap(find.text('기록'));
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('진단 로그'), findsOneWidget);
+      await tester.tap(find.text('진단 기록'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('log-copy')), findsOneWidget);
       expect(find.text('아직 기록이 없습니다.'), findsOneWidget);
+      // 진단 기록은 설정 탭 안에서 열려 탭바가 그대로 보인다
+      expect(find.byKey(const ValueKey('tab-settings')), findsOneWidget);
+      // 뒤로가기 → 설정
+      await tester.tap(find.byKey(const ValueKey('appbar-leading')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('log-copy')), findsNothing);
+      expect(find.text('시간대별 추천 도시'), findsOneWidget);
+      // 시스템 뒤로가기도 탭 안의 화면부터 닫는다
+      await tester.tap(find.text('진단 기록'));
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('log-copy')), findsNothing);
+      expect(find.text('시간대별 추천 도시'), findsOneWidget);
 
       await _unmount(tester);
     });
 
-    testWidgets('crew: 연결됨 표시', (tester) async {
+    testWidgets('crew: 설정에 연결됨 표시', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       final control = FakeDeviceTzControl(
         initial: const ControlStatus(
             phase: ControlPhase.ready,
@@ -641,8 +664,15 @@ void main() {
       );
       await pumpApp(tester,
           platform: FakeDevicePlatform.crew(control: control));
-      await tester.tap(find.text('설정'));
-      await tester.pump(const Duration(milliseconds: 300));
+      await tapTab(tester, 'settings');
+      expect(find.text('준비됐어요'), findsOneWidget);
+      expect(find.text('연결 다시 설정'), findsOneWidget);
+      expect(find.text('시간대별 추천 도시'), findsNothing);
+      expect(find.text('연결 상태'), findsNothing, reason: '상세는 고급 설정에');
+
+      await tester.tap(find.byKey(const ValueKey('settings-advanced')));
+      await tester.pumpAndSettle();
+      expect(find.text('연결 상태'), findsOneWidget);
       expect(find.text('연결됨 (Wi-Fi 없이도 동작)'), findsOneWidget);
       expect(find.text('다시 연결'), findsOneWidget);
       expect(find.text('연결 해제'), findsOneWidget);

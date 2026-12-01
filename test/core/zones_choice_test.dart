@@ -6,16 +6,18 @@ void main() {
     test('설계 예시와 경계', () {
       expect(representativeCity(540), '서울');
       expect(representativeCity(480), '싱가포르');
-      expect(representativeCity(-300), '파나마');
+      expect(representativeCity(-300), '보고타');
       expect(representativeCity(330), '콜카타');
-      expect(representativeCity(780), isNull);
-      expect(representativeCity(840), isNull);
+      // 1.5단계: +13/+14 도 DST 없는 도시가 있다 (통가·키리바시)
+      expect(representativeCity(780), '누쿠알로파');
+      expect(representativeCity(840), '키리티마티');
+      // UTC−12 는 무인도뿐 → 설정 앱에서 고를 도시 없음
       expect(representativeCity(-720), isNull);
       expect(representativeCity(90), isNull); // UTC+1:30 은 도시 없음
     });
 
     test('도시가 있는 30분 값은 모두 시스템 시간대가 있다', () {
-      for (final o in kRepresentativeCities.keys) {
+      for (final o in kDstFreeCities.map((c) => c.offsetMinutes)) {
         expect(o, clampOffset(o), reason: '$o 는 30분 단위·범위 안');
         if (o % 60 != 0) {
           expect(systemZoneId(o), isNotNull, reason: '$o');

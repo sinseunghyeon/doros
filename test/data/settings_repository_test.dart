@@ -24,7 +24,7 @@ void main() {
       expect(r.ddayTitle(), '');
       expect(r.ddayDate(), '');
       expect(r.useRoot(), isFalse);
-      expect(r.schemaVersion(), 1);
+      expect(r.schemaVersion(), kSettingsSchemaVersion);
       expect(r.migrated, isTrue);
       expect(r.current(), const ShipSettings());
     });
@@ -127,7 +127,7 @@ void main() {
 
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getInt(SettingsKeys.shipOffsetMinutes), 540);
-      expect(prefs.getInt(SettingsKeys.schemaVersion), 1);
+      expect(prefs.getInt(SettingsKeys.schemaVersion), kSettingsSchemaVersion);
     });
 
     test('reload: 다른 isolate 가 쓴 값을 다시 읽는다', () async {

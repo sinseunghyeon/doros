@@ -23,12 +23,18 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
+  flutter_driver:
+    sdk: flutter
   flutter_lints: ^4.0.0
   pigeon: ^22.7.2
+  timezone: ^0.11.2
 
 flutter:
   uses-material-design: true
 
+  # 마스코트 (빈 화면 120, 시트 72) — 2.0x/3.0x 해상도 변형 포함
+  assets:
+    - assets/images/
   fonts:
     - family: Pretendard
       fonts:

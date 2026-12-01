@@ -1,7 +1,10 @@
+import 'package:flutter/material.dart' show ThemeMode, Brightness;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/entitlements/entitlements.dart';
 import '../data/diagnostic_log_repository.dart';
 import '../data/settings_repository.dart';
+import '../features/onboarding/domain/user_role.dart';
 import '../features/watch/application/ship_time_service.dart';
 import '../platform/device_platform.dart';
 import '../platform/ship_bridge.dart';
@@ -71,3 +74,55 @@ final shipStateProvider = NotifierProvider<ShipControllerNotifier, ShipUiState>(
 /// 스낵바 알림 — 셸이 listen 한다
 final toastProvider =
     NotifierProvider<ToastNotifier, ToastMsg?>(ToastNotifier.new);
+
+// ───────────────────────── 1.5단계 ─────────────────────────
+
+/// 유료 예정 기능 (테스트 기간에는 디데이 여러 개·반복 당직 잠금 해제). 테스트에서 override 한다.
+final entitlementsProvider =
+    Provider<Entitlements>((ref) => const Entitlements());
+
+/// 고른 역할 (null = 아직 고르지 않음 → 역할 선택 화면). 원본은 [SettingsRepository.role].
+final roleProvider =
+    NotifierProvider<RoleNotifier, UserRole?>(RoleNotifier.new);
+
+class RoleNotifier extends Notifier<UserRole?> {
+  @override
+  UserRole? build() {
+    final repo = ref.watch(settingsRepositoryProvider);
+    final sub = repo.changes.listen((_) {
+      final r = repo.role();
+      if (r != state) state = r;
+    });
+    ref.onDispose(sub.cancel);
+    return repo.role();
+  }
+
+  Future<void> select(UserRole role) async {
+    await ref.read(settingsRepositoryProvider).setRole(role);
+    state = role;
+  }
+}
+
+/// 지금 보이는 탭 (다른 화면에서 탭을 바꿀 때: 시간 탭 '모두 보기' → 일정)
+final currentTabProvider =
+    NotifierProvider<CurrentTabNotifier, AppTab>(CurrentTabNotifier.new);
+
+class CurrentTabNotifier extends Notifier<AppTab> {
+  @override
+  AppTab build() => AppTab.time;
+
+  void select(AppTab tab) => state = tab;
+}
+
+/// 화면 밝기 (시간 탭 달 버튼: 밤 당직 테마 ↔ 낮). 기본은 시스템을 따른다. 이번 실행에만 기억한다.
+final themeModeProvider =
+    NotifierProvider<ThemeModeNotifier, ThemeMode>(ThemeModeNotifier.new);
+
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() => ThemeMode.system;
+
+  /// 지금 보이는 밝기의 반대로 바꾼다
+  void toggle(Brightness current) =>
+      state = current == Brightness.dark ? ThemeMode.light : ThemeMode.dark;
+}
