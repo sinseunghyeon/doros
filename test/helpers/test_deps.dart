@@ -4,6 +4,7 @@ import 'package:doros/data/diagnostic_log_repository.dart';
 import 'package:doros/data/settings_repository.dart';
 import 'package:doros/platform/device_platform.dart';
 import 'package:doros/platform/fake_device_platform.dart';
+import 'package:doros/platform/location_source.dart';
 import 'package:doros/platform/widget_bridge.dart';
 import 'package:doros/platform/wifi_status.dart';
 import 'package:flutter/widgets.dart';
@@ -20,7 +21,9 @@ class TestDeps {
     InMemorySettingsRepository? settings,
     this.entitlements,
     int Function()? now,
+    FakeLocationSource? location,
   })  : platform = platform ?? FakeDevicePlatform(),
+        location = location ?? FakeLocationSource(),
         settings = settings ?? InMemorySettingsRepository(),
         now = now ?? (() => kTestNowMs);
 
@@ -28,6 +31,9 @@ class TestDeps {
   final InMemorySettingsRepository settings;
   final Entitlements? entitlements;
   final int Function() now;
+
+  /// 위치 (Phase 2). 테스트에서 실제 geolocator 를 부르지 않도록 항상 가짜
+  final FakeLocationSource location;
   final bridge = FakeShipBridge();
   final log = InMemoryDiagnosticLogRepository();
   final widgets = FakeWidgetBridge();
@@ -40,6 +46,7 @@ class TestDeps {
         wifiStatusSourceProvider.overrideWithValue(FakeWifiStatusSource()),
         widgetBridgeProvider.overrideWithValue(widgets),
         nowMsProvider.overrideWithValue(now),
+        locationSourceProvider.overrideWithValue(location),
         if (entitlements != null)
           entitlementsProvider.overrideWithValue(entitlements!),
       ];

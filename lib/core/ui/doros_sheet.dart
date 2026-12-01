@@ -19,6 +19,7 @@ class DorosSheet extends StatelessWidget {
     required this.title,
     this.titleValue,
     this.titleSuffix,
+    this.titleValueAccent = false,
     this.icon,
     this.mascot = false,
     this.loading = false,
@@ -42,6 +43,9 @@ class DorosSheet extends StatelessWidget {
 
   /// [titleValue] 뒤에 붙는 글자 ("기기 시계도 " + "UTC+9" + "로 맞출까요?")
   final String? titleSuffix;
+
+  /// [titleValue] 를 강조색으로 (build3 `.ttl b` — 위치 추천 "UTC+9")
+  final bool titleValueAccent;
   final DorosIconData? icon;
 
   /// 적용 완료에만 (마스코트 72)
@@ -96,8 +100,12 @@ class DorosSheet extends StatelessWidget {
             strokeWidth: 3, color: c.accent, backgroundColor: c.surfaceSunk),
       );
     } else if (mascot) {
-      lead = const Align(
-          alignment: Alignment.centerLeft, child: DorosMascot(size: 72));
+      // .ic.m: 높이 72, 이미지 72 를 왼쪽에 · 위로 4 (DorosMascot 의 Center 가 가운데로 끌지 않게 폭 고정)
+      lead = Transform.translate(
+        offset: const Offset(0, -4),
+        child:
+            const SizedBox(width: 72, height: 72, child: DorosMascot(size: 72)),
+      );
     } else if (icon != null) {
       lead = DorosIcon(icon!, size: 32, color: iconColor);
     }
@@ -121,7 +129,9 @@ class DorosSheet extends StatelessWidget {
           if (titleValue != null)
             TextSpan(
                 text: titleValue,
-                style: const TextStyle(fontFeatures: DorosType.tnum)),
+                style: TextStyle(
+                    fontFeatures: DorosType.tnum,
+                    color: titleValueAccent ? c.accent : null)),
           if (titleSuffix != null) TextSpan(text: titleSuffix),
         ]),
         style: DorosType.title.copyWith(color: c.text),

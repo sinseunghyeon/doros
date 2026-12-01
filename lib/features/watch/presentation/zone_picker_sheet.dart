@@ -7,10 +7,23 @@ import '../../../core/time/dst_free_cities.dart' show allSupportedOffsets;
 import '../../../core/time/zones.dart';
 import '../../../core/ui/doros_widgets.dart';
 import '../../../ui.dart';
+import '../../location/presentation/location_zone_sheet.dart';
 
-/// 선박 시간대 고르기 (목업 `zone-picker`, 전체 화면). 고른 오프셋(분)을 돌려준다.
-Future<int?> showZonePicker(BuildContext context, {required int current}) =>
-    Navigator.of(context, rootNavigator: true).push<int>(MaterialPageRoute(
+/// 시간대 고르기 결과
+final class ZonePick {
+  const ZonePick(this.offsetMinutes, {this.appliedByLocation = false});
+
+  /// 고른 오프셋 (분)
+  final int offsetMinutes;
+
+  /// 위치 추천 시트에서 「적용」으로 이미 선박 시간을 바꿨음 (다시 적용하지 말고 확인 시트만)
+  final bool appliedByLocation;
+}
+
+/// 선박 시간대 고르기 (목업 `zone-picker` / `zone-picker-loc`, 전체 화면).
+Future<ZonePick?> showZonePicker(BuildContext context,
+        {required int current}) =>
+    Navigator.of(context, rootNavigator: true).push<ZonePick>(MaterialPageRoute(
       builder: (_) => ZonePickerScreen(current: current),
       settings: const RouteSettings(name: '/zone-picker'),
     ));
@@ -161,6 +174,14 @@ class _ZonePickerScreenState extends ConsumerState<ZonePickerScreen> {
               ),
             ]),
           ),
+          if (q.trim().isEmpty) ...[
+            _locRow(c),
+            // .rule: 1px · 좌우 24
+            Container(
+                height: 1,
+                margin: const EdgeInsets.symmetric(horizontal: 24),
+                color: c.line),
+          ],
           ...rows,
           if (q.trim().isNotEmpty) _note(c),
           const SizedBox(height: 16),
@@ -168,6 +189,39 @@ class _ZonePickerScreenState extends ConsumerState<ZonePickerScreen> {
       ),
     );
   }
+
+  /// .locrow: 최소 64 · 0 24 · 간격 16 · 강조색 — gps 24 · 제목 bodyM · 설명 caption text-3 · chev 20 text-3
+  Widget _locRow(DorosColors c) => InkWell(
+        key: const ValueKey('zone-location'),
+        onTap: () async {
+          final o =
+              await showLocationZoneFlow(context, ref, current: widget.current);
+          if (o != null && mounted) {
+            Navigator.pop(context, ZonePick(o, appliedByLocation: true));
+          }
+        },
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 64),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+          child: Row(children: [
+            DorosIcon(DorosIcons.gps, size: 24, color: c.accent),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('현재 위치로 추천받기',
+                        style: DorosType.bodyM.copyWith(color: c.accent)),
+                    const SizedBox(height: 2),
+                    Text('경도로 해상 시간대를 계산해요 · 자동 적용 안 함',
+                        style: DorosType.caption.copyWith(color: c.text3)),
+                  ]),
+            ),
+            const SizedBox(width: 16),
+            DorosIcon(DorosIcons.chev, size: 20, color: c.text3),
+          ]),
+        ),
+      );
 
   Widget _note(DorosColors c) => Padding(
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 16),
@@ -183,7 +237,7 @@ class _ZonePickerScreenState extends ConsumerState<ZonePickerScreen> {
     final offColor = sel ? c.accent : c.text;
     return InkWell(
       key: ValueKey('zone-$o'),
-      onTap: () => Navigator.pop(context, o),
+      onTap: () => Navigator.pop(context, ZonePick(o)),
       child: Container(
         constraints: const BoxConstraints(minHeight: 64),
         color: sel ? c.accentSoft : null,
