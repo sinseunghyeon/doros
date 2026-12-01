@@ -9,6 +9,7 @@ import '../../../core/time/zones.dart';
 import '../../../core/ui/doros_widgets.dart';
 import '../../../ui.dart';
 import '../../device_tz/presentation/manual_guide_screen.dart';
+import '../../location/presentation/location_applied_sheet.dart';
 import '../../onboarding/domain/user_role.dart';
 import 'hour_ruler.dart';
 import 'time_view_model.dart';
@@ -285,12 +286,18 @@ class _ZoneRow extends ConsumerWidget {
             onTap: ui.busy
                 ? null
                 : () async {
-                    final o =
+                    final pick =
                         await showZonePicker(context, current: s.offsetMinutes);
-                    if (o != null && o != s.offsetMinutes) {
+                    if (pick == null) return;
+                    if (pick.appliedByLocation) {
+                      // 위치 추천 시트가 이미 바꿨다 → 결과 확인 시트 (4b / applied)
+                      if (context.mounted) {
+                        await showLocationAppliedSheet(context, ref);
+                      }
+                    } else if (pick.offsetMinutes != s.offsetMinutes) {
                       await ref
                           .read(timeViewModelProvider.notifier)
-                          .setOffset(o);
+                          .setOffset(pick.offsetMinutes);
                     }
                   },
             child: Row(mainAxisSize: MainAxisSize.min, children: [

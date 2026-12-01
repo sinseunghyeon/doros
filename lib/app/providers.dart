@@ -7,6 +7,7 @@ import '../data/settings_repository.dart';
 import '../features/onboarding/domain/user_role.dart';
 import '../features/watch/application/ship_time_service.dart';
 import '../platform/device_platform.dart';
+import '../platform/location_source.dart';
 import '../platform/ship_bridge.dart';
 import '../platform/widget_bridge.dart';
 import '../platform/wifi_status.dart';
@@ -47,6 +48,11 @@ final wifiStatusSourceProvider =
 /// crew 네이티브의 백그라운드 적용 판단은 `WirelessAdb.wifiConnected` 그대로.
 final wifiConnectedProvider = StreamProvider.autoDispose<bool>(
     (ref) => ref.watch(wifiStatusSourceProvider).watch());
+
+/// 위치 (Phase 2: 해상 시간대 추천). 한 번 측정·경도만 — 좌표는 저장·전송·로그하지 않는다.
+/// 테스트에서 [FakeLocationSource] 로 override 한다.
+final locationSourceProvider =
+    Provider<LocationSource>((ref) => const GeolocatorLocationSource());
 
 /// 기존 `ship_time` prefs 브리지 (1회 이전·미러·기기 정보·루트 옵션)
 final shipBridgeProvider = Provider<ShipBridge>((ref) => PigeonShipBridge());
