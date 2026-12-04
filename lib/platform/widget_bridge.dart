@@ -5,7 +5,7 @@ import '../core/widget/widget_snapshot.dart';
 
 /// iOS 앱 · WidgetKit 확장이 함께 쓰는 App Group (Runner.entitlements · DorosWidget.entitlements 와 같은 값).
 /// `home_widget` 은 이 그룹의 `UserDefaults(suiteName:)` 에 [WidgetKeys] 를 저장한다.
-const String kIosAppGroupId = 'group.com.sinseunghyeon.doros';
+const String kIosAppGroupId = 'group.com.rimzi.doros';
 
 /// WidgetKit 위젯 kind (ios/DorosWidget/DorosWidget.swift 의 `DorosWidgetKind.main`)
 const String kIosWidgetKind = 'DorosWidget';
@@ -39,8 +39,8 @@ class HomeWidgetBridge implements WidgetBridge {
 
   /// 패키지 ID(crew 는 .crew)와 상관없이 클래스 이름으로 찾는다
   static const androidProviders = [
-    'com.sinseunghyeon.doros.ShipTimeWidget',
-    'com.sinseunghyeon.doros.ShipTimeWidgetLarge',
+    'com.rimzi.doros.ShipTimeWidget',
+    'com.rimzi.doros.ShipTimeWidgetLarge',
   ];
 
   @override

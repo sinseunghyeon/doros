@@ -24,7 +24,7 @@ import WidgetKit
 /// 앱 · 위젯 확장이 함께 쓰는 값 (Dart: kIosAppGroupId · kIosWidgetKind · kWidgetUriScheme)
 enum DorosWidgetShared {
   /// Runner.entitlements · DorosWidget.entitlements 의 App Group
-  static let appGroup = "group.com.sinseunghyeon.doros"
+  static let appGroup = "group.com.rimzi.doros"
 
   /// WidgetKit kind (Dart HomeWidget.updateWidget(iOSName:) 와 같은 값)
   static let kind = "DorosWidget"
@@ -88,6 +88,12 @@ struct DorosAdjustIntent: AppIntent {
     return .result()
   }
 }
+
+/// 위젯 버튼은 기본으로 위젯 확장 프로세스에서 실행돼 Dart 콜백을 못 부른다.
+/// 확장에서는 이 적합성을 없애서(home_widget 권장 방식) 시스템이 앱 프로세스에서 인텐트를 돌리게 한다.
+@available(iOS 17.0, *)
+@available(iOSApplicationExtension, unavailable)
+extension DorosAdjustIntent: ForegroundContinuableIntent {}
 
 #if canImport(home_widget)
   /// HomeWidgetBackgroundWorker.run 은 엔진 준비를 기다리며 끝나지 않을 수 있어 시간 제한을 둔다.

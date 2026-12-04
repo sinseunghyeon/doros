@@ -24,7 +24,7 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.sinseunghyeon.doros.widget</string>
+			<string>com.rimzi.doros.widget</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>doros</string>

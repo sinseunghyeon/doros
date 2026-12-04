@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.sinseunghyeon.doros.platform"
+    namespace = "com.rimzi.doros.platform"
     compileSdk = 36
 
     compileOptions {

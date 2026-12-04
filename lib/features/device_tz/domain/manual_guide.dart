@@ -61,7 +61,7 @@ ManualGuide buildManualGuide(OffsetMinutes offset, {required bool isIos}) {
         const GuideStep('가까운 정시 시간대를 쓰려면', '선박 시간을 30분 바꿔 보세요'),
       ],
       notes: const [],
-      buttonLabel: isIos ? '설정 앱 열기' : '날짜 및 시간 설정 열기',
+      buttonLabel: isIos ? '' : '날짜 및 시간 설정 열기',
       footnote: '',
     );
   }
@@ -78,8 +78,9 @@ ManualGuide buildManualGuide(OffsetMinutes offset, {required bool isIos}) {
         GuideStep('‘시간대’에서 ‘${city.nameKo}’ 검색해서 고르기'),
       ],
       notes: const [],
-      buttonLabel: '설정 앱 열기',
-      footnote: 'iOS에서는 날짜 및 시간 화면으로 바로 갈 수 없어 설정 첫 화면이 열려요',
+      buttonLabel: '',
+      // iOS 공개 API 로는 도로스 앱 설정까지만 열려서 버튼을 두지 않는다.
+      footnote: 'iOS에서는 앱이 날짜 및 시간 화면을 열 수 없어요. 설정 앱을 직접 열어 위 순서대로 바꿔 주세요',
     );
   }
   return ManualGuide(

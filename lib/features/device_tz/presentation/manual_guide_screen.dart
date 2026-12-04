@@ -99,7 +99,7 @@ class ManualGuideScreen extends ConsumerWidget {
           ),
         ),
         DorosFooter(children: [
-          if (city != null)
+          if (city != null && g.buttonLabel.isNotEmpty)
             DorosButton(g.buttonLabel,
                 key: const ValueKey('guide-open-settings'),
                 large: true,

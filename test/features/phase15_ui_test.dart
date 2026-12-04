@@ -293,7 +293,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('sheet-primary')));
       await tester.pumpAndSettle();
       expect(find.text('설정 › 일반 › 날짜 및 시간'), findsOneWidget);
-      expect(find.text('설정 앱 열기'), findsOneWidget);
+      expect(find.byKey(const ValueKey('guide-open-settings')), findsNothing);
       expect(find.textContaining('iOS에서는'), findsOneWidget);
       await unmountApp(tester);
     });

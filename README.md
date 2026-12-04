@@ -1,7 +1,7 @@
 # 도로스 (Doros) — 선박 시간 위젯
 
 > 저장소 `sinseunghyeon/doros` · 앱 이름 **도로스**
-> Android 빌드는 두 가지입니다: **crew**(지인용, `com.sinseunghyeon.doros.crew`) · **store**(스토어판, `com.sinseunghyeon.doros`)
+> Android 빌드는 두 가지입니다: **crew**(지인용, `com.rimzi.doros.crew`) · **store**(스토어판, `com.rimzi.doros`)
 
 홈 화면 위젯의 **[−1h] [−30m] [+30m] [+1h]** 버튼 한 번으로 선박 시간을 조정합니다.
 **crew** 빌드는 **무선 디버깅(ADB)**이 연결되어 있으면 **기기 시스템 시간대도 같이** 바꿉니다 (루트·Device Owner 경로도 선택 사항으로 지원).
@@ -154,7 +154,7 @@ tool/check_store_apk.sh                store APK 에 crew·Sentry 코드가 없�
 ### (선택) Device Owner — 공장초기화된 기기 / 계정이 없는 기기 전용
 
 ```bash
-adb shell dpm set-device-owner com.sinseunghyeon.doros.crew/com.sinseunghyeon.doros.ShipAdminReceiver
+adb shell dpm set-device-owner com.rimzi.doros.crew/com.rimzi.doros.ShipAdminReceiver
 ```
 
 구글 계정이 있으면 등록할 수 없습니다. 이 앱의 기본 경로는 **무선 디버깅**입니다.
@@ -194,7 +194,7 @@ flutter run -d "iPhone 15 Pro"               # 시뮬레이터 실행
 - `flutter build ios --simulator`는 Flutter 3.38 + Xcode 27 조합에서 실패합니다. 시뮬레이터는 `flutter run`을 쓰세요.
 - iOS 는 기기 시간대를 바꿀 수 없어 store 와 같이 설정 안내(GuideDevicePlatform)로 동작합니다. 기기 시간대 변경은 `NSSystemTimeZoneDidChange` 이벤트로 바로 반영합니다.
 - **위젯 (WidgetKit, `ios/DorosWidget/`)**: 작게(선박 시계·UTC 오프셋·디데이/기기 오프셋), 중간(+ 기기와 같음/다름 상태 · `−1시간`/`+1시간` 버튼),
-  잠금화면 원형·직사각형·한 줄. 앱과 위젯은 App Group `group.com.sinseunghyeon.doros` 로 Dart 스냅샷을 나눠 씁니다.
+  잠금화면 원형·직사각형·한 줄. 앱과 위젯은 App Group `group.com.rimzi.doros` 로 Dart 스냅샷을 나눠 씁니다.
   버튼은 Android 와 같은 `doros://widget/adjust?delta=±60` 을 `home_widget` 백그라운드 콜백으로 보내 Dart 가 처리합니다. 앱을 한 번 열어야 콜백이 등록됩니다.
 - 실기기 설치·TestFlight 에는 App Groups 를 쓸 수 있는 Apple Developer 팀 서명이 필요합니다.
 
@@ -233,8 +233,8 @@ API 30 에뮬레이터는 adbd가 TCP 포트를 열지 않아 자동 연결이 �
 ```bash
 # crew debug 훅: 결과를 logcat 한 줄(RESULT ...)로 남김
 CMD() { adb shell am broadcast -f 268435488 \
-          -n com.sinseunghyeon.doros.crew/com.sinseunghyeon.doros.DebugCommandReceiver \
-          -a com.sinseunghyeon.doros.crew.debug.CMD --es id 1 "$@"; }
+          -n com.rimzi.doros.crew/com.rimzi.doros.DebugCommandReceiver \
+          -a com.rimzi.doros.crew.debug.CMD --es id 1 "$@"; }
 CMD --es cmd plus                         # +1h  (minus, plus30, minus30, reapply, state, sync_on, sync_off)
 CMD --es cmd set --ei offset 9            # UTC+9 지정
 CMD --es cmd set --ei offset_min 330      # UTC+5:30 지정 (분 단위)

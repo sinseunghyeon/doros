@@ -23,13 +23,13 @@
     <application>
         <!-- 알림 페어링 -->
         <service
-            android:name="com.sinseunghyeon.doros.PairingService"
+            android:name="com.rimzi.doros.PairingService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
         <!-- 부팅 후 자동 재연결 -->
         <receiver
-            android:name="com.sinseunghyeon.doros.BootReceiver"
+            android:name="com.rimzi.doros.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
@@ -38,18 +38,18 @@
 
         <!-- 하루 두 번 ADB 접속 (7일 미접속 시 시스템이 페어링 키를 지우는 것 방지) -->
         <service
-            android:name="com.sinseunghyeon.doros.AdbKeepAliveJob"
+            android:name="com.rimzi.doros.AdbKeepAliveJob"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Wi-Fi 연결 이벤트 (ConnectivityManager.registerNetworkCallback PendingIntent) -->
         <receiver
-            android:name="com.sinseunghyeon.doros.WifiAvailableReceiver"
+            android:name="com.rimzi.doros.WifiAvailableReceiver"
             android:exported="false" />
 
         <!-- (선택) Device Owner 로 등록된 경우 DevicePolicyManager.setTimeZone 사용 -->
         <receiver
-            android:name="com.sinseunghyeon.doros.ShipAdminReceiver"
+            android:name="com.rimzi.doros.ShipAdminReceiver"
             android:exported="true"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data
