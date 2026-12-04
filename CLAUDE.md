@@ -5,8 +5,8 @@ crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사�
 ## 빌드 종류 (Android flavor)
 | flavor | applicationId | 기기 시간대 변경 | 네이티브 |
 |---|---|---|---|
-| `crew` (지인용) | `com.sinseunghyeon.doros.crew` | O (자기 기기 ADB / 루트 / Device Owner) | ADB·페어링·Wi-Fi 재연결·루트·Device Owner |
-| `store` (스토어판) | `com.sinseunghyeon.doros` | X (설정 안내만) | 위젯·시간대 이벤트만. ADB·`WRITE_SECURE_SETTINGS`·Sentry 0건 |
+| `crew` (지인용) | `com.rimzi.doros.crew` | O (자기 기기 ADB / 루트 / Device Owner) | ADB·페어링·Wi-Fi 재연결·루트·Device Owner |
+| `store` (스토어판) | `com.rimzi.doros` | X (설정 안내만) | 위젯·시간대 이벤트만. ADB·`WRITE_SECURE_SETTINGS`·Sentry 0건 |
 
 ## 구조 원칙
 - **Dart 가 앱의 주인이다.** 도메인(오프셋·zoneId·30분 표·디데이·적용 판단 `planApply`), 설정(`SettingsRepository`, `shared_preferences`),
@@ -25,7 +25,7 @@ crew 빌드는 기기 시스템 시간대도 `Etc/GMT±N` 으로 바꾼다. 사�
 - 위젯 ± 버튼: `HomeWidgetBackgroundIntent`(`doros://widget/adjust?delta=±60/±30`) → Dart `dorosWidgetBackgroundCallback` → `ShipTimeService`.
   Kotlin 은 계산하지 않는다 (Dart 콜백이 아직 없으면 버튼이 앱을 연다).
 - iOS (M7, 최소 17.0, 항상 Guide): Swift 플러그인은 `HostDeviceApi`(시간대 읽기·설정 앱 열기) + `deviceTzEvents`(`NSSystemTimeZoneDidChange`·
-  `significantTimeChangeNotification`)만. App Group `group.com.sinseunghyeon.doros`(Runner·DorosWidget entitlements, Dart `kIosAppGroupId`).
+  `significantTimeChangeNotification`)만. App Group `group.com.rimzi.doros`(Runner·DorosWidget entitlements, Dart `kIosAppGroupId`).
   WidgetKit 확장 `ios/DorosWidget/`(kind `DorosWidget`: 작게·중간·잠금화면 3종)은 Dart 스냅샷 키(`WidgetKeys`)를 App Group `UserDefaults` 에서 읽어 그리기만 한다.
   중간 위젯 `-1시간`/`+1시간`은 `DorosAdjustIntent`(Runner·확장 두 타깃) → `HomeWidgetBackgroundWorker.run(url:appGroup:)` → 같은 Dart 콜백.
   Dart 는 iOS 에서 `HomeWidget.setAppGroupId` 를 isolate 마다 먼저 부른다(`ensureHomeWidgetAppGroup`).

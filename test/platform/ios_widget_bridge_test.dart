@@ -45,8 +45,8 @@ void main() {
       await const HomeWidgetBridge(platform: TargetPlatform.iOS).push(s);
 
       expect(calls.first.method, 'setAppGroupId');
-      expect(args(calls.first)['groupId'], 'group.com.sinseunghyeon.doros');
-      expect(kIosAppGroupId, 'group.com.sinseunghyeon.doros');
+      expect(args(calls.first)['groupId'], 'group.com.rimzi.doros');
+      expect(kIosAppGroupId, 'group.com.rimzi.doros');
 
       final saves = calls.where((c) => c.method == 'saveWidgetData').toList();
       final saved = {for (final c in saves) args(c)['id']: args(c)['data']};

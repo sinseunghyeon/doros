@@ -17,8 +17,8 @@ import 'package:pigeon/pigeon.dart';
   dartOut: 'lib/platform/pigeon/doros_platform.g.dart',
   dartOptions: DartOptions(),
   kotlinOut:
-      'packages/doros_platform/android/src/main/kotlin/com/sinseunghyeon/doros/DorosPlatformPigeon.g.kt',
-  kotlinOptions: KotlinOptions(package: 'com.sinseunghyeon.doros'),
+      'packages/doros_platform/android/src/main/kotlin/com/rimzi/doros/DorosPlatformPigeon.g.kt',
+  kotlinOptions: KotlinOptions(package: 'com.rimzi.doros'),
   swiftOut: 'packages/doros_platform/ios/Classes/DorosPlatformPigeon.g.swift',
   swiftOptions: SwiftOptions(),
 ))

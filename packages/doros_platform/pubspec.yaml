@@ -15,7 +15,7 @@ flutter:
   plugin:
     platforms:
       android:
-        package: com.sinseunghyeon.doros
+        package: com.rimzi.doros
         pluginClass: DorosPlatformPlugin
       ios:
         pluginClass: DorosPlatformPlugin

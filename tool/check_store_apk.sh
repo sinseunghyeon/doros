@@ -51,15 +51,15 @@ for sym in \
   "io/github/muntashirakon/adb" \
   "org/lsposed/hiddenapibypass" \
   "org/conscrypt" \
-  "com/sinseunghyeon/doros/AdbPriv" \
-  "com/sinseunghyeon/doros/WirelessAdb" \
-  "com/sinseunghyeon/doros/PairingService" \
-  "com/sinseunghyeon/doros/ShipAdminReceiver" \
-  "com/sinseunghyeon/doros/RootPriv" \
-  "com/sinseunghyeon/doros/ShipTimeController" \
-  "com/sinseunghyeon/doros/CrewControlApiImpl" \
-  "com/sinseunghyeon/doros/CrewPrefsKt" \
-  "com/sinseunghyeon/doros/DebugCommandReceiver" \
+  "com/rimzi/doros/AdbPriv" \
+  "com/rimzi/doros/WirelessAdb" \
+  "com/rimzi/doros/PairingService" \
+  "com/rimzi/doros/ShipAdminReceiver" \
+  "com/rimzi/doros/RootPriv" \
+  "com/rimzi/doros/ShipTimeController" \
+  "com/rimzi/doros/CrewControlApiImpl" \
+  "com/rimzi/doros/CrewPrefsKt" \
+  "com/rimzi/doros/DebugCommandReceiver" \
   "WRITE_SECURE_SETTINGS" \
   "io/sentry" \
   "SENTRY_DSN" \
