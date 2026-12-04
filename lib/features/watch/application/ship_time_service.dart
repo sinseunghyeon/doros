@@ -83,6 +83,7 @@ class ShipTimeService {
       syncDeviceTz: s.syncDeviceTz,
       ddayTitle: s.ddayTitle,
       ddayDate: s.ddayDate,
+      ddayEndDate: s.ddayEndDate,
       nowMs: _nowMs(),
       hint: hint,
     );

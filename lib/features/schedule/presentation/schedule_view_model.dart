@@ -40,6 +40,10 @@ class ScheduleUiState {
   /// 선박 시간 기준 남은 날 수
   int? daysLeft(DdayEntry e, int nowMs) =>
       e.daysLeft(shipOffsetMinutes: shipOffsetMinutes, nowMs: nowMs);
+
+  /// 선박 시간 기준 마지막 날까지 남은 날 수 (기간 일정)
+  int? endDaysLeft(DdayEntry e, int nowMs) =>
+      e.endDaysLeft(shipOffsetMinutes: shipOffsetMinutes, nowMs: nowMs);
 }
 
 /// 동작 결과 — 화면이 잠금 시트·오류 문구를 고른다
@@ -87,14 +91,19 @@ class ScheduleViewModel extends AutoDisposeNotifier<ScheduleUiState> {
   Future<ScheduleOutcome> addDday(
       {required DdayKind kind,
       required String title,
+      String country = '',
       required String date,
+      String endDate = '',
       bool showOnWidget = false}) async {
     if (!state.canAddDday) return ScheduleOutcome.locked;
     final e = DdayEntry(
-        id: newDdayId(_now(), state.ddays),
-        kind: kind,
-        title: normalizeDdayTitle(title),
-        date: date.trim());
+            id: newDdayId(_now(), state.ddays),
+            kind: kind,
+            title: title,
+            country: country,
+            date: date,
+            endDate: endDate)
+        .normalized();
     if (!e.isValid) return ScheduleOutcome.invalid;
     final pin = showOnWidget || state.ddays.isEmpty ? e.id : state.primaryId;
     await _ship.saveDdays([...state.ddays, e], primaryId: pin);
@@ -104,8 +113,7 @@ class ScheduleViewModel extends AutoDisposeNotifier<ScheduleUiState> {
 
   Future<ScheduleOutcome> updateDday(DdayEntry updated,
       {bool? showOnWidget}) async {
-    final e = updated.copyWith(
-        title: normalizeDdayTitle(updated.title), date: updated.date.trim());
+    final e = updated.normalized();
     if (!e.isValid) return ScheduleOutcome.invalid;
     var pin = state.primaryId;
     if (showOnWidget == true) pin = e.id;

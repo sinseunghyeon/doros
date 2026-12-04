@@ -243,6 +243,9 @@ class ShipControllerNotifier extends Notifier<ShipUiState> {
     try {
       await ref.read(settingsRepositoryProvider).reload();
       await _logRepo.reload();
+      // iOS 위젯 ± 버튼은 위젯 확장에서 바로 그려 두고 변화량만 남긴다 → 여기서 설정에 반영
+      final pending = await _service.widgets.takePendingAdjust();
+      if (pending != 0) await _service.adjust(pending);
       _tz = await _platform.currentDeviceTz();
       _info = await _bridge.deviceInfo();
       final c = await control?.currentStatus();

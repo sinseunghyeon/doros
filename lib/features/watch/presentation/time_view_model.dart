@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
 import '../../../core/ship/ship_snapshot.dart';
+import '../../../core/time/dday.dart' as dday;
 import '../../../core/time/dst_free_cities.dart';
 import '../../schedule/domain/dday_entry.dart';
 import '../../schedule/domain/watch_schedule.dart';
@@ -10,9 +11,17 @@ import '../../schedule/domain/watch_schedule.dart';
 /// 다가오는 일정 한 줄
 @immutable
 class UpcomingDday {
-  const UpcomingDday(this.entry, this.days, {this.primary = false});
+  const UpcomingDday(this.entry, this.days,
+      {this.primary = false, String? label})
+      : _label = label;
   final DdayEntry entry;
+
+  /// 시작일까지 남은 날 (머무는 중이면 0 이하)
   final int days;
+  final String? _label;
+
+  /// 오늘 상태: "D-3" · "D-Day" · "2일째" · "D+1"
+  String get label => _label ?? dday.ddayLabel(days);
   final bool primary;
 }
 
@@ -81,15 +90,18 @@ class TimeViewModel extends AutoDisposeNotifier<TimeUiState> {
     for (final e in sortByDate(list)) {
       final d = e.daysLeft(shipOffsetMinutes: offset, nowMs: nowMs);
       if (d == null) continue;
-      final u = UpcomingDday(e, d, primary: e.id == pid);
+      final u = UpcomingDday(e, d,
+          primary: e.id == pid,
+          label: e.statusLabel(shipOffsetMinutes: offset, nowMs: nowMs));
       if (u.primary) primary = u;
-      if (d >= 0) future.add(u);
+      // 끝나지 않은 일정 (머무는 중인 기간 일정 포함)
+      if (!e.isOver(shipOffsetMinutes: offset, nowMs: nowMs)) future.add(u);
     }
     // 목업 `time-light`: 가장 가까운 일정 + 위젯 대표 일정 (대표가 첫째면 다음 일정)
     final upcoming = <UpcomingDday>[
       if (future.isNotEmpty) future.first,
       if (future.length > 1)
-        primary != null && primary.days >= 0 && primary != future.first
+        primary != null && future.contains(primary) && primary != future.first
             ? primary
             : future[1],
     ];

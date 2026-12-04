@@ -11,6 +11,7 @@ import '../domain/dday_entry.dart';
 import '../domain/watch_schedule.dart';
 import 'day_bar.dart';
 import 'dday_editor_screen.dart';
+import 'dday_format.dart';
 import 'schedule_view_model.dart';
 import 'watch_editor_screen.dart';
 
@@ -35,7 +36,7 @@ class ScheduleScreen extends ConsumerWidget {
                 child: EmptyState(
                   key: const ValueKey('schedule-empty'),
                   title: '아직 일정이 없어요',
-                  body: '입항·하선일과 당직 스케줄을 넣어 두면\n남은 날과 상태가 위젯에도 보여요.',
+                  body: '입출항·하선일과 당직 스케줄을 넣어 두면\n남은 날과 상태가 위젯에도 보여요.',
                   actions: [
                     DorosButton('일정 추가',
                         key: const ValueKey('dday-add'),
@@ -150,7 +151,12 @@ Future<void> addDdayFlow(BuildContext context, WidgetRef ref) async {
       nowMs: vm.nowMs()));
   if (r == null) return;
   final out = await vm.addDday(
-      kind: r.kind, title: r.title, date: r.date, showOnWidget: r.showOnWidget);
+      kind: r.kind,
+      title: r.title,
+      country: r.country,
+      date: r.date,
+      endDate: r.endDate,
+      showOnWidget: r.showOnWidget);
   if (out == ScheduleOutcome.locked && context.mounted) {
     await showLockedSheet(context, PaidFeature.multipleDdays);
   }
@@ -169,7 +175,13 @@ Future<void> editDdayFlow(
   if (r.delete) {
     await vm.deleteDday(e.id);
   } else {
-    await vm.updateDday(e.copyWith(kind: r.kind, title: r.title, date: r.date),
+    await vm.updateDday(
+        e.copyWith(
+            kind: r.kind,
+            title: r.title,
+            country: r.country,
+            date: r.date,
+            endDate: r.endDate),
         showOnWidget: r.showOnWidget);
   }
 }
@@ -297,7 +309,15 @@ class _DdayTimeline extends ConsumerWidget {
     final vm = ref.read(scheduleViewModelProvider.notifier);
     final now = vm.nowMs();
     final items = <Widget>[];
-    final days = [for (final e in ui.ddays) ui.daysLeft(e, now) ?? 0];
+    // 줄 세우는 기준 날: 끝났으면 마지막 날 기준(음수), 머무는 중이면 0(오늘), 아니면 시작일까지
+    final days = [
+      for (final e in ui.ddays)
+        () {
+          final s = ui.daysLeft(e, now) ?? 0;
+          final end = ui.endDaysLeft(e, now) ?? s;
+          return end < 0 ? end : (s <= 0 ? 0 : s);
+        }()
+    ];
     final pastIdx = [
       for (var i = 0; i < days.length; i++)
         if (days[i] < 0) i
@@ -326,12 +346,11 @@ class _DdayTimeline extends ConsumerWidget {
       final primary = e.id == ui.primaryId;
       items.add(_Ev(
         key: ValueKey('dday-${e.id}'),
-        dlabel: dday.ddayLabel(d),
+        dlabel: e.statusLabel(
+                shipOffsetMinutes: ui.shipOffsetMinutes, nowMs: now) ??
+            dday.ddayLabel(d),
         title: e.displayTitle,
-        caption: [
-          koreanDate(e.date),
-          if (primary) '위젯에 표시 중',
-        ].join(' · '),
+        caption: ddayCaption(e, extra: [if (primary) '위젯에 표시 중']),
         past: d < 0,
         now: d == 0,
         onTap: () => editDdayFlow(context, ref, e),
@@ -348,7 +367,7 @@ class _DdayTimeline extends ConsumerWidget {
       if (ui.ddays.isEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
-          child: Text('아직 입항·하선일이 없어요. 아래 ‘일정 추가’로 넣어요.',
+          child: Text('아직 입출항·하선일이 없어요. 아래 ‘일정 추가’로 넣어요.',
               style: DorosType.body.copyWith(color: c.text2)),
         )
       else

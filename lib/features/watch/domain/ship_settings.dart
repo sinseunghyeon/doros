@@ -10,6 +10,7 @@ final class ShipSettings {
     this.syncDeviceTz = true,
     this.ddayTitle = '',
     this.ddayDate = '',
+    this.ddayEndDate = '',
     this.useRoot = false,
   });
 
@@ -31,6 +32,9 @@ final class ShipSettings {
   /// 디데이 날짜 "yyyy-MM-dd" (없으면 '')
   final String ddayDate;
 
+  /// 기간 일정의 마지막 날 "yyyy-MM-dd" (하루짜리·없으면 '' = [ddayDate] 와 같은 날)
+  final String ddayEndDate;
+
   /// crew: 루트(su) 경로도 시도
   final bool useRoot;
 
@@ -47,6 +51,7 @@ final class ShipSettings {
     bool? syncDeviceTz,
     String? ddayTitle,
     String? ddayDate,
+    String? ddayEndDate,
     bool? useRoot,
   }) =>
       ShipSettings(
@@ -55,6 +60,7 @@ final class ShipSettings {
         syncDeviceTz: syncDeviceTz ?? this.syncDeviceTz,
         ddayTitle: ddayTitle ?? this.ddayTitle,
         ddayDate: ddayDate ?? this.ddayDate,
+        ddayEndDate: ddayEndDate ?? this.ddayEndDate,
         useRoot: useRoot ?? this.useRoot,
       );
 
@@ -66,11 +72,12 @@ final class ShipSettings {
       other.syncDeviceTz == syncDeviceTz &&
       other.ddayTitle == ddayTitle &&
       other.ddayDate == ddayDate &&
+      other.ddayEndDate == ddayEndDate &&
       other.useRoot == useRoot;
 
   @override
   int get hashCode => Object.hash(shipOffsetMinutes, widgetOpacity,
-      syncDeviceTz, ddayTitle, ddayDate, useRoot);
+      syncDeviceTz, ddayTitle, ddayDate, ddayEndDate, useRoot);
 
   @override
   String toString() =>
@@ -81,19 +88,25 @@ final class ShipSettings {
 /// 위젯 불투명도를 0~100 으로 자른다
 int clampOpacity(int percent) => percent.clamp(0, 100);
 
-/// 디데이 제목 최대 길이 (현 앱 입력 제한)
+/// 디데이 제목(포트·이름) 최대 길이 — 위젯에 그대로 나가므로 12자로 막는다
 const int kDdayTitleMaxLength = 12;
+
+/// 나라 이름 최대 길이 — 앱 안과 공유할 때만 쓰고 위젯에는 나가지 않는다
+const int kDdayCountryMaxLength = 20;
 
 /// 디데이 날짜 형식 검사. 비었으면 true (삭제), "yyyy-MM-dd" 가 실제 날짜면 true.
 bool isValidDdayDate(String date) =>
     date.trim().isEmpty || dday.daysLeft(date.trim(), 0, nowMs: 0) != null;
 
-/// 선박 날짜 기준 디데이 (없거나 형식이 틀리면 null)
+/// 선박 날짜 기준 디데이 (없거나 형식이 틀리면 null).
+/// days 는 시작일까지, label 은 기간 일정이면 머무는 중 "2일째" 처럼 상태까지 담는다.
 ({int days, String label})? ddayOf(ShipSettings s, {required int nowMs}) {
   if (!s.hasDday) return null;
   final days = dday.daysLeft(s.ddayDate, s.shipOffsetMinutes, nowMs: nowMs);
   if (days == null) return null;
-  return (days: days, label: dday.ddayLabel(days));
+  final end = s.ddayEndDate.trim().isEmpty ? s.ddayDate : s.ddayEndDate;
+  final endDays = dday.daysLeft(end, s.shipOffsetMinutes, nowMs: nowMs) ?? days;
+  return (days: days, label: dday.periodStatusLabel(days, endDays));
 }
 
 /// 위젯 버튼·앱의 +/- 조정: 현재 오프셋 + [deltaMinutes] 를 범위·30분 단위로
