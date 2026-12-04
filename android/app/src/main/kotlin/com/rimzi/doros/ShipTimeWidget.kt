@@ -246,7 +246,7 @@ object WidgetUpdater {
         return v
     }
 
-    /** 디데이가 있으면 "D-12 입항", 없으면 "SHIP TIME" */
+    /** 디데이가 있으면 "D-12 부산", 없으면 "SHIP TIME" */
     private fun headerText(p: Prefs, o: Int): String {
         val date = p.ddayDate ?: return "SHIP TIME"
         val days = Dday.daysLeft(date, o) ?: return "SHIP TIME"

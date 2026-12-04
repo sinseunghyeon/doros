@@ -4,13 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/doros_theme.dart';
 import '../../../core/ship/ship_snapshot.dart';
-import '../../../core/time/dday.dart' as dday;
 import '../../../core/time/zones.dart';
 import '../../../core/ui/doros_widgets.dart';
 import '../../../ui.dart';
 import '../../device_tz/presentation/manual_guide_screen.dart';
 import '../../location/presentation/location_applied_sheet.dart';
 import '../../onboarding/domain/user_role.dart';
+import '../../schedule/presentation/dday_format.dart';
 import 'hour_ruler.dart';
 import 'time_view_model.dart';
 import 'zone_picker_sheet.dart';
@@ -395,7 +395,7 @@ class _UpcomingSection extends ConsumerWidget {
       if (items.isEmpty)
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 0),
-          child: Text('아직 일정이 없어요. 일정 탭에서 입항일·하선일을 넣어 보세요.',
+          child: Text('아직 일정이 없어요. 일정 탭에서 입출항·하선일을 넣어 보세요.',
               style: DorosType.caption.copyWith(color: c.text3)),
         ),
       Padding(
@@ -403,9 +403,9 @@ class _UpcomingSection extends ConsumerWidget {
         child: Column(children: [
           for (var i = 0; i < items.length; i++)
             _TimelineItem(
-              lead: dday.ddayLabel(items[i].days),
+              lead: items[i].label,
               title: items[i].entry.displayTitle,
-              sub: koreanDate(items[i].entry.date, withYear: false),
+              sub: ddayCaption(items[i].entry),
               last: i == items.length - 1,
             ),
         ]),

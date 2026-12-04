@@ -18,7 +18,7 @@ class NotificationPermissionSheet extends StatelessWidget {
   Widget build(BuildContext context) => DorosSheet(
         icon: DorosIcons.bell,
         title: '알림을 켤까요?',
-        body: '연결한 사람의 상태가 바뀌거나, 입항·하선 하루 전에 알려 드려요. 종류별로 나중에 끌 수 있어요.',
+        body: '연결한 사람의 상태가 바뀌거나, 입출항·하선 하루 전에 알려 드려요. 종류별로 나중에 끌 수 있어요.',
         primaryLabel: '계속',
         onPrimary: () => Navigator.pop(context, true),
         secondaryLabel: '나중에',

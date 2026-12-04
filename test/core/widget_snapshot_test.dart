@@ -109,6 +109,42 @@ void main() {
       expect((json.first as Map)['label'], 'D-5 입항');
     });
 
+    test('기간 일정: 시작 전 D-n · 첫날 D-Day · 머무는 중 "포트 n일째" · 끝난 뒤 D+n', () {
+      final s = buildWidgetSnapshot(
+        shipOffset: 540,
+        widgetOpacity: 90,
+        deviceTzControl: false,
+        syncDeviceTz: true,
+        ddayTitle: '부산',
+        ddayDate: '2026-11-17',
+        ddayEndDate: '2026-11-19',
+        nowMs: _now,
+      );
+      expect(s.ddaySlots.map((e) => e.label).toList(), [
+        'D-2 부산',
+        'D-1 부산',
+        'D-Day 부산',
+        '부산 2일째',
+        '부산 3일째',
+        'D+1 부산',
+        'D+2 부산',
+      ]);
+      expect(s.header, 'D-2 부산');
+      // 마지막 날이 형식 오류면 슬롯을 만들지 않는다 (위젯은 기본 머리글)
+      final bad = buildWidgetSnapshot(
+        shipOffset: 540,
+        widgetOpacity: 90,
+        deviceTzControl: false,
+        syncDeviceTz: true,
+        ddayTitle: '부산',
+        ddayDate: '2026-11-17',
+        ddayEndDate: '2026-13-01',
+        nowMs: _now,
+      );
+      expect(bad.ddaySlots, isEmpty);
+      expect(bad.header, 'SHIP TIME');
+    });
+
     test('음수 오프셋·제목 없음·형식 오류', () {
       final s = buildWidgetSnapshot(
         shipOffset: -300,

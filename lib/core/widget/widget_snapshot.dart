@@ -36,7 +36,7 @@ abstract final class WidgetKeys {
   ];
 }
 
-/// [fromEpochMs] 부터 보일 디데이 라벨 ("D-11 입항")
+/// [fromEpochMs] 부터 보일 디데이 라벨 ("D-11 부산")
 final class WidgetDdaySlot {
   const WidgetDdaySlot({required this.fromEpochMs, required this.label});
 
@@ -97,7 +97,7 @@ final class WidgetSnapshot {
   /// TextClock timeZone (예: Etc/GMT-9, GMT+01:30)
   final String clockZoneId;
 
-  /// "D-12 입항" 또는 "SHIP TIME" ([ddaySlots] 가 없거나 아직 첫 칸 전일 때)
+  /// "D-12 부산" 또는 "SHIP TIME" ([ddaySlots] 가 없거나 아직 첫 칸 전일 때)
   final String header;
   final String statusWhenMatch;
   final String statusWhenMismatch;
@@ -155,9 +155,20 @@ final class WidgetSnapshot {
 /// 디데이 없을 때 위젯 머리글
 const String kWidgetDefaultHeader = 'SHIP TIME';
 
-/// 디데이 머리글: "D-12 입항" (제목이 없으면 "D-12")
+/// 디데이 머리글: "D-12 부산" (제목이 없으면 "D-12")
 String ddayHeader(int days, String title) =>
     [dday.ddayLabel(days), title.trim()].where((s) => s.isNotEmpty).join(' ');
+
+/// 기간 일정 머리글: 시작 전 "D-3 부산" · 첫날 "D-Day 부산" · 머무는 중 "부산 2일째" · 끝난 뒤 "D+1 부산".
+/// 하루짜리([startLeft] == [endLeft])는 [ddayHeader] 와 같다.
+String ddayPeriodHeader(
+    {required int startLeft, required int endLeft, required String title}) {
+  final label = dday.periodStatusLabel(startLeft, endLeft);
+  final t = title.trim();
+  if (t.isEmpty) return label;
+  final staying = startLeft < 0 && endLeft >= 0;
+  return staying ? '$t $label' : '$label $t';
+}
 
 /// 선박 날짜 하루가 시작하는 시각 (UTC epoch ms)
 int shipDayStartMs(OffsetMinutes offsetMinutes, int nowMs) {
@@ -171,19 +182,25 @@ int shipDayStartMs(OffsetMinutes offsetMinutes, int nowMs) {
 /// 첫 칸의 from 은 오늘 선박 자정(≤ now). 날짜 형식이 틀리면 빈 목록.
 List<WidgetDdaySlot> precomputeDdaySlots({
   required String date,
+  String endDate = '',
   required String title,
   required OffsetMinutes shipOffset,
   required int nowMs,
   int days = kWidgetDdaySlotDays,
 }) {
   if (date.trim().isEmpty) return const [];
+  final end = endDate.trim().isEmpty ? date : endDate;
   final start = shipDayStartMs(shipOffset, nowMs);
   final out = <WidgetDdaySlot>[];
   for (var i = 0; i < days; i++) {
     final from = start + i * _kMillisPerDay;
     final left = dday.daysLeft(date, shipOffset, nowMs: from);
-    if (left == null) return const [];
-    out.add(WidgetDdaySlot(fromEpochMs: from, label: ddayHeader(left, title)));
+    final endLeft = dday.daysLeft(end, shipOffset, nowMs: from);
+    if (left == null || endLeft == null) return const [];
+    out.add(WidgetDdaySlot(
+        fromEpochMs: from,
+        label:
+            ddayPeriodHeader(startLeft: left, endLeft: endLeft, title: title)));
   }
   return List.unmodifiable(out);
 }
@@ -218,12 +235,17 @@ WidgetSnapshot buildWidgetSnapshot({
   required int nowMs,
   String ddayTitle = '',
   String ddayDate = '',
+  String ddayEndDate = '',
   WidgetApplyHint hint = WidgetApplyHint.none,
   List<WidgetPersonLine> people = const [],
 }) {
   final o = clampOffset(shipOffset);
   final slots = precomputeDdaySlots(
-      date: ddayDate, title: ddayTitle, shipOffset: o, nowMs: nowMs);
+      date: ddayDate,
+      endDate: ddayEndDate,
+      title: ddayTitle,
+      shipOffset: o,
+      nowMs: nowMs);
   final status = widgetStatusTexts(
       shipOffset: o,
       deviceTzControl: deviceTzControl,

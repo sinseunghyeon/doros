@@ -41,6 +41,9 @@ abstract class SettingsRepository {
   /// "yyyy-MM-dd" 또는 ''
   String ddayDate();
 
+  /// 기간 일정의 마지막 날 "yyyy-MM-dd". 하루짜리·없으면 '' ([ddayDate] 와 같은 날).
+  String ddayEndDate();
+
   /// [date] 가 비면 디데이 삭제. 형식이 틀리면 [ArgumentError].
   Future<void> setDday(String title, String date);
 
@@ -89,6 +92,9 @@ abstract final class SettingsKeys {
   static const syncDeviceTz = 'doros.sync_device_tz';
   static const ddayTitle = 'doros.dday_title';
   static const ddayDate = 'doros.dday_date';
+
+  /// 대표 일정이 기간이면 마지막 날 (없으면 '') — 위젯 스냅샷용 미러
+  static const ddayEndDate = 'doros.dday_end_date';
   static const useRoot = 'doros.use_root';
 
   // 1.5단계 (schema 2)
@@ -130,6 +136,7 @@ abstract class _BaseSettingsRepository implements SettingsRepository {
         syncDeviceTz: syncDeviceTz(),
         ddayTitle: ddayTitle(),
         ddayDate: ddayDate(),
+        ddayEndDate: ddayEndDate(),
         useRoot: useRoot(),
       );
 
@@ -183,8 +190,7 @@ abstract class _BaseSettingsRepository implements SettingsRepository {
     for (final e in entries) {
       if (!e.isValid) throw ArgumentError('일정 형식 오류: $e');
       if (!seen.add(e.id)) throw ArgumentError('일정 id 중복: ${e.id}');
-      clean.add(
-          e.copyWith(title: normalizeDdayTitle(e.title), date: e.date.trim()));
+      clean.add(e.normalized());
     }
     final primary = resolvePrimaryDday(clean, pinnedId: primaryId);
     await _writeAll({
@@ -193,6 +199,8 @@ abstract class _BaseSettingsRepository implements SettingsRepository {
       // 기존 키 = 대표 일정 (위젯·네이티브 미러·위젯 콜백 호환)
       SettingsKeys.ddayTitle: primary?.widgetTitle ?? '',
       SettingsKeys.ddayDate: primary?.date ?? '',
+      SettingsKeys.ddayEndDate:
+          primary != null && primary.isPeriod ? primary.end : '',
     });
     _notify();
   }
@@ -267,6 +275,7 @@ abstract class _BaseSettingsRepository implements SettingsRepository {
     await _writeAll({
       SettingsKeys.ddayTitle: d.isEmpty ? '' : _normDdayTitle(title),
       SettingsKeys.ddayDate: d,
+      SettingsKeys.ddayEndDate: '',
     });
     _notify();
   }
@@ -373,6 +382,9 @@ class SharedPreferencesSettingsRepository extends _BaseSettingsRepository {
   String ddayDate() => _prefs.getString(SettingsKeys.ddayDate) ?? '';
 
   @override
+  String ddayEndDate() => _prefs.getString(SettingsKeys.ddayEndDate) ?? '';
+
+  @override
   bool useRoot() => _prefs.getBool(SettingsKeys.useRoot) ?? false;
 
   @override
@@ -423,6 +435,7 @@ class InMemorySettingsRepository extends _BaseSettingsRepository {
           SettingsKeys.syncDeviceTz: initial.syncDeviceTz,
           SettingsKeys.ddayTitle: initial.ddayTitle,
           SettingsKeys.ddayDate: initial.ddayDate,
+          SettingsKeys.ddayEndDate: initial.ddayEndDate,
           SettingsKeys.useRoot: initial.useRoot,
           SettingsKeys.schemaVersion: kSettingsSchemaVersion,
         };
@@ -450,6 +463,9 @@ class InMemorySettingsRepository extends _BaseSettingsRepository {
 
   @override
   String ddayDate() => _values[SettingsKeys.ddayDate]! as String;
+
+  @override
+  String ddayEndDate() => (_values[SettingsKeys.ddayEndDate] as String?) ?? '';
 
   @override
   bool useRoot() => _values[SettingsKeys.useRoot]! as bool;
@@ -484,6 +500,7 @@ class InMemorySettingsRepository extends _BaseSettingsRepository {
       ..[SettingsKeys.syncDeviceTz] = ext.syncDeviceTz
       ..[SettingsKeys.ddayTitle] = ext.ddayTitle
       ..[SettingsKeys.ddayDate] = ext.ddayDate
+      ..[SettingsKeys.ddayEndDate] = ext.ddayEndDate
       ..[SettingsKeys.useRoot] = ext.useRoot;
     _notify();
   }

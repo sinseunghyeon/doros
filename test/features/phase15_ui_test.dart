@@ -357,24 +357,35 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const ValueKey('dday-title')), '부산');
       expect(find.text('2026년 11월 15일 일요일'), findsOneWidget,
-          reason: '기본 날짜는 선박 시간 오늘');
+          reason: '기본 기간은 선박 시간 오늘 하루');
+      await tester.enterText(
+          find.byKey(const ValueKey('dday-country')), '대한민국');
+      // 입출항은 기간 — 며칠부터 며칠까지 (날짜 범위 선택)
       await tester.tap(find.byKey(const ValueKey('dday-date')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('27'));
-      await tester.tap(find.text('OK'));
+      await tester.tap(find.text('27').first);
+      await tester.pump();
+      await tester.tap(find.text('29').first);
+      await tester.pump();
+      await tester.tap(find.text('Save'));
       await tester.pumpAndSettle();
-      expect(find.text('2026년 11월 27일 금요일'), findsOneWidget);
+      expect(find.text('2026년 11월 27일 – 11월 29일'), findsOneWidget);
       expect(
           find.descendant(
               of: find.byKey(const ValueKey('dday-preview')),
               matching: find.text('D-12')),
           findsOneWidget);
-      expect(find.text('부산 입항 · 선박 시간 기준'), findsOneWidget);
+      expect(
+          find.text('부산 입출항 · 11/27 – 11/29 (3일간) · 선박 시간 기준'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('dday-save')));
       await tester.pumpAndSettle();
       expect(d.settings.ddays(), hasLength(1));
       expect(d.settings.ddayDate(), '2026-11-27');
+      expect(d.settings.ddayEndDate(), '2026-11-29');
+      expect(d.settings.ddays().single.country, '대한민국');
       expect(find.text('D-12'), findsOneWidget);
+      expect(find.text('부산 입출항'), findsOneWidget);
+      expect(find.textContaining('11/27 – 11/29 · 대한민국'), findsOneWidget);
       await unmountApp(tester);
     });
   });

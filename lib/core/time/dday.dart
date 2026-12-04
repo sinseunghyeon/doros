@@ -17,6 +17,16 @@ String ddayLabel(int days) {
   return 'D+${-days}';
 }
 
+/// 기간 일정(입출항 등)의 오늘 상태 문구.
+/// [startLeft] 는 시작일까지, [endLeft] 는 마지막 날까지 남은 날 수 (하루짜리는 같은 값).
+/// 시작 전 "D-3" · 첫날 "D-Day" · 머무는 중 "2일째" · 끝난 뒤 "D+1" (마지막 날 기준).
+String periodStatusLabel(int startLeft, int endLeft) {
+  if (endLeft < 0) return ddayLabel(endLeft);
+  if (startLeft > 0) return ddayLabel(startLeft);
+  if (startLeft == 0) return 'D-Day';
+  return '${-startLeft + 1}일째';
+}
+
 /// 다음 선박 시간 자정 (UTC epoch ms).
 int nextMidnightMs(int offsetMinutes, {required int nowMs}) {
   final off = offsetMinutes * 60000;

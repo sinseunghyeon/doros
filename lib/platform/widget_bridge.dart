@@ -10,6 +10,11 @@ const String kIosAppGroupId = 'group.com.rimzi.doros';
 /// WidgetKit 위젯 kind (ios/DorosWidget/DorosWidget.swift 의 `DorosWidgetKind.main`)
 const String kIosWidgetKind = 'DorosWidget';
 
+/// iOS 위젯 ± 버튼이 위젯 확장에서 바로 반영하고 App Group 에 쌓아 두는 오프셋 변화(분).
+/// 앱이 뜨거나 돌아올 때 [WidgetBridge.takePendingAdjust] 로 가져가 설정에 반영한다
+/// (ios/DorosWidget/DorosAdjustIntent.swift 의 `DorosWidgetShared.pendingDeltaKey`).
+const String kWidgetPendingDeltaKey = 'pending_delta';
+
 bool _isIos(TargetPlatform? platform) =>
     !kIsWeb && (platform ?? defaultTargetPlatform) == TargetPlatform.iOS;
 
@@ -25,6 +30,9 @@ Future<void> ensureHomeWidgetAppGroup({TargetPlatform? platform}) async {
 /// 구현: [HomeWidgetBridge](Android · iOS), [NoopWidgetBridge](그 밖), [FakeWidgetBridge](테스트)
 abstract class WidgetBridge {
   Future<void> push(WidgetSnapshot snapshot);
+
+  /// 위젯이 앱 없이 먼저 반영해 둔 오프셋 변화(분)를 가져오고 0 으로 비운다 (없으면 0).
+  Future<int> takePendingAdjust();
 }
 
 /// `home_widget` 구현. 키는 [WidgetKeys].
@@ -42,6 +50,24 @@ class HomeWidgetBridge implements WidgetBridge {
     'com.rimzi.doros.ShipTimeWidget',
     'com.rimzi.doros.ShipTimeWidgetLarge',
   ];
+
+  @override
+  Future<int> takePendingAdjust() async {
+    if (!_isIos(platform)) return 0;
+    try {
+      await ensureHomeWidgetAppGroup(platform: platform);
+      final d = await HomeWidget.getWidgetData<int>(kWidgetPendingDeltaKey,
+              defaultValue: 0) ??
+          0;
+      if (d != 0) {
+        await HomeWidget.saveWidgetData<int>(kWidgetPendingDeltaKey, 0);
+      }
+      return d;
+    } catch (e) {
+      debugPrint('위젯 대기 조정 읽기 실패: $e');
+      return 0;
+    }
+  }
 
   @override
   Future<void> push(WidgetSnapshot snapshot) async {
@@ -78,6 +104,9 @@ class NoopWidgetBridge implements WidgetBridge {
 
   @override
   Future<void> push(WidgetSnapshot snapshot) async {}
+
+  @override
+  Future<int> takePendingAdjust() async => 0;
 }
 
 /// 테스트용: 마지막으로 쓴 스냅샷과 횟수를 기억한다
@@ -88,6 +117,16 @@ class FakeWidgetBridge implements WidgetBridge {
 
   /// 다음 push 에서 던질 예외 (한 번만)
   Object? failNext;
+
+  /// iOS 위젯이 앱 없이 먼저 반영해 둔 오프셋 변화 (테스트에서 넣는다)
+  int pendingDelta = 0;
+
+  @override
+  Future<int> takePendingAdjust() async {
+    final d = pendingDelta;
+    pendingDelta = 0;
+    return d;
+  }
 
   @override
   Future<void> push(WidgetSnapshot snapshot) async {
